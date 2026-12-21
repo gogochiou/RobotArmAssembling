@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RobotArmAssembling — 系統架構與實作規劃</title>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --green-border: #bbf7d0;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.7;
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 40px 24px 72px;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+    }
+
+    .doc-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      margin-bottom: 10px;
+    }
+
+    .lead {
+      color: var(--ink-secondary);
+      max-width: 880px;
+      margin-bottom: 18px;
+    }
+
+    .spec-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .spec-pill {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+
+    /* Navigation */
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      padding: 12px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 32px;
+      font-size: 13.5px;
+    }
+
+    nav.toc a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      font-weight: 500;
+    }
+
+    nav.toc a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    /* Sections */
+    section {
+      margin-bottom: 36px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-num {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    h2 {
+      font-size: 19px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    h3 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 8px;
+    }
+
+    p {
+      color: var(--ink-secondary);
+      margin-bottom: 10px;
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      padding: 1.5px 5px;
+      border-radius: 3px;
+    }
+
+    /* Cards & Grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px 22px;
+    }
+
+    .grid-3 .card {
+      padding: 18px 20px;
+      font-size: 14px;
+    }
+
+    .card-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 3px;
+      margin-bottom: 10px;
+      border: 1px solid transparent;
+    }
+
+    .tag-blue {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .tag-green {
+      background: var(--green-soft);
+      color: var(--green);
+      border-color: var(--green-border);
+    }
+
+    .tag-amber {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border-color: var(--amber-border);
+    }
+
+    .tag-slate {
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+      border-color: var(--border);
+    }
+
+    ul.clean {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    ul.clean li {
+      position: relative;
+      padding-left: 16px;
+      color: var(--ink-secondary);
+      margin-bottom: 6px;
+    }
+
+    ul.clean li::before {
+      content: "–";
+      position: absolute;
+      left: 0;
+      color: var(--ink-muted);
+    }
+
+    /* Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      margin-top: 16px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-subtle);
+      font-weight: 600;
+      color: var(--ink);
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    td {
+      color: var(--ink-secondary);
+    }
+
+    /* Diagram Frame */
+    .diagram-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+      overflow-x: auto;
+    }
+
+    .diagram-frame svg {
+      display: block;
+      width: 100%;
+      min-width: 900px;
+      height: auto;
+    }
+
+    .diagram-frame svg text.svg-sans {
+      font-family: var(--sans);
+    }
+
+    .diagram-frame svg text.svg-mono {
+      font-family: var(--mono);
+    }
+
+    .diagram-caption {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    /* Code block */
+    pre {
+      font-family: var(--mono);
+      font-size: 12.8px;
+      line-height: 1.6;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 18px 20px;
+      border-radius: 6px;
+      overflow-x: auto;
+    }
+
+    pre .c {
+      color: #94a3b8;
+    }
+
+    pre .k {
+      color: #93c5fd;
+    }
+
+    /* Phase timeline */
+    .phase-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .phase-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 18px 22px;
+      display: grid;
+      grid-template-columns: 140px 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .phase-id {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .phase-col-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2, .grid-3, .phase-item {
+        grid-template-columns: 1fr;
+      }
+      header {
+        padding: 22px 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="doc-meta">Design Specification &amp; Roadmap / Rev 1.2 / 2026-12-20</div>
+      <h1>RobotArmAssembling — 純力回授自動組裝測試平台規劃</h1>
+      <p class="lead">
+        建立模組化、可逐步擴充的 MuJoCo 機械手臂測試環境：前期目標（Phase 1）驗證 Franka Panda 在<strong>力矩控制與位置控制雙致動模式</strong>下的軌跡規劃與追蹤；
+        核心目標（Phase 2–4）聚焦於<strong>無視覺輔助、僅依賴力／力矩與本體感測</strong>的自動對接（Assembly / Docking）策略，並提供多演算法公平評測框架。
+      </p>
+      <div class="spec-strip">
+        <span class="spec-pill">Sim: MuJoCo 3.3+ (CPU)</span>
+        <span class="spec-pill">Geometry: JeanElsner/mjfit</span>
+        <span class="spec-pill">Actuation: Torque &amp; Position Dual-Mode</span>
+        <span class="spec-pill">Rates: 500 Hz Sim / 50 Hz Policy</span>
+        <span class="spec-pill">Sensing: Proprioception + 6D F/T (No Vision)</span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="文件目錄">
+      <a href="#decisions">01 核心設計決策</a>
+      <a href="#architecture">02 系統架構圖</a>
+      <a href="#layout">03 專案資料夾結構</a>
+      <a href="#interfaces">04 核心介面契約與演算法擴充</a>
+      <a href="#roadmap">05 分階段實作與驗收計畫</a>
+    </nav>
+
+    <!-- Section 1: Decisions -->
+    <section id="decisions">
+      <div class="section-header">
+        <span class="section-num">01</span>
+        <h2>核心設計決策（Architecture Decisions）</h2>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-tag tag-blue">ADR-01 模擬引擎</span>
+          <h3>採用 CPU MuJoCo + JeanElsner/mjfit</h3>
+          <p>
+            本機為 Windows + RTX 3060 Ti (8 GB VRAM)。直接導入 GPU 版的 <code>mjlab</code> / <code>MuJoCo Warp</code>
+            需處理 CUDA 13.0、驅動版本與 <code>mujoco-core</code> 套件衝突，且 8 GB VRAM 仍需縮減平行環境數。
+          </p>
+          <ul class="clean" style="margin-top:8px;">
+            <li>前期以 CPU <code>mujoco</code> 開發，單環境可達即時 10–50 倍速，除錯成本最低。</li>
+            <li>採用 <code>JeanElsner/mjfit</code> fork 產生帶倒角（chamfer）與齒輪內孔的精確凸分解幾何。</li>
+            <li>沿用 <code>mjlab_assembly</code> 驗證的接觸參數：<code>dt=0.002</code>、<code>newton</code>、<code>elliptic</code>、<code>impratio=10</code>。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-green">ADR-02 無視覺感測</span>
+          <h3>雙模式 6D 力／力矩與一致觀測</h3>
+          <p>
+            對接任務假設已知「理想洞口位置」，實際孔洞施加隨機偏移，且<strong>完全不使用視覺</strong>。
+            在 MuJoCo 中直接掛載理想腕部 F/T 感測器，反而比由關節力矩反推更簡潔；系統同時提供兩種感測通道供對照：
+          </p>
+          <ul class="clean" style="margin-top:8px;">
+            <li><strong>理想腕部 6D F/T</strong>：於 <code>link7</code> 下的固定法蘭剛體配置原生 <code>&lt;force&gt;</code> / <code>&lt;torque&gt;</code> site sensor。</li>
+            <li><strong>Jacobian Wrench 估算</strong>：由關節約束力矩 <code>qfrc_constraint</code> 經 (J<sup>T</sup>)<sup>+</sup> 映射至末端。</li>
+            <li><code>tau_measured</code> 統一讀取 <code>data.qfrc_actuator[:7]</code>，無論力矩或位置致動模式語意皆一致。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-amber">ADR-03 雙致動控制解耦</span>
+          <h3>並存力矩控制與位置控制（mjctrl 風格）</h3>
+          <p>
+            參考 <code>mjctrl</code> 與 <code>robosuite</code>，透過 <code>ActuationMode</code> 讓「力矩控制」與「位置控制」並存，並由 <code>Env</code> 依控制器自動配對致動器以杜絕誤送訊號：
+          </p>
+          <ul class="clean" style="margin-top:8px;">
+            <li><strong>Torque 模式（<code>&lt;motor&gt;</code>）</strong>：<code>data.ctrl</code> 吃力矩 &tau;（N&middot;m），支援任務空間阻抗控制（含 Leash 限幅）、軟體關節 PD、力矩直通。</li>
+            <li><strong>Position 模式（<code>&lt;general&gt;</code>）</strong>：保留 Menagerie 內建位置伺服，<code>data.ctrl</code> 吃目標角 q<sub>des</sub>（rad），支援 Diff-IK 與導納控制。</li>
+            <li>上層 <code>BasePolicy</code> 與底層致動模式完全解耦，可公平對比「力矩阻抗派」vs.「位置導納派」。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Architecture Diagram -->
+    <section id="architecture">
+      <div class="section-header">
+        <span class="section-num">02</span>
+        <h2>系統架構與訊號流（System Architecture）</h2>
+      </div>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1100 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="RobotArmAssembling 雙致動系統架構圖">
+          <defs>
+            <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#334155"/>
+            </marker>
+            <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1d4ed8"/>
+            </marker>
+            <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#15803d"/>
+            </marker>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748b"/>
+            </marker>
+          </defs>
+
+          <!-- Zone 1: Upper Decision Layer (50 Hz) -->
+          <rect x="24" y="20" width="420" height="236" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.2"/>
+          <text x="40" y="42" class="svg-mono" font-size="11.5" font-weight="700" fill="#1d4ed8">UPPER LAYER · 50 Hz (DECISION &amp; PLANNING)</text>
+
+          <!-- Trajectory Planner box -->
+          <rect x="40" y="56" width="388" height="56" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <text x="56" y="78" class="svg-sans" font-size="13" font-weight="600" fill="#0f172a">TrajectoryPlanner（Phase 1 軌跡規劃模組）</text>
+          <text x="56" y="99" class="svg-mono" font-size="10.8" fill="#475569">Min-Jerk (5th poly) + Quaternion SLERP 多點插值</text>
+
+          <!-- Dashed connector: TrajectoryPlanner -> BasePolicy -->
+          <line x1="234" y1="112" x2="234" y2="140" stroke="#1d4ed8" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arrow-blue)"/>
+          <text x="244" y="131" class="svg-mono" font-size="10" fill="#1d4ed8">ref_pose + vel (Phase 1)</text>
+
+          <!-- Policy box -->
+          <rect x="40" y="144" width="388" height="96" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="56" y="168" class="svg-sans" font-size="14" font-weight="700" fill="#0f172a">BasePolicy（可抽換上層演算法）</text>
+          <text x="56" y="191" class="svg-mono" font-size="10.8" fill="#475569">Waypoint | SpiralSearch | Admittance | RL</text>
+          <text x="56" y="214" class="svg-sans" font-size="11.6" fill="#64748b">與底層致動模式解耦：同一策略可切換力矩或位置控制</text>
+
+          <!-- Zone 2: Lower Control Layer (500 Hz) -->
+          <rect x="572" y="20" width="504" height="236" rx="6" fill="#fffbeb" stroke="#fde68a" stroke-width="1.2"/>
+          <text x="588" y="42" class="svg-mono" font-size="11.5" font-weight="700" fill="#b45309">LOWER LAYER · 500 Hz (DUAL-MODE CONTROLLERS)</text>
+
+          <rect x="588" y="56" width="472" height="184" rx="5" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+          <text x="604" y="79" class="svg-sans" font-size="13.8" font-weight="700" fill="#0f172a">BaseController.compute_ctrl()（依 actuation_mode 自動配對）</text>
+
+          <!-- Torque-mode column -->
+          <rect x="602" y="92" width="224" height="136" rx="4" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+          <text x="614" y="111" class="svg-mono" font-size="10.8" font-weight="700" fill="#92400e">TORQUE MODE (ctrl = tau, N·m)</text>
+          <text x="614" y="132" class="svg-mono" font-size="11.2" font-weight="600" fill="#0f172a">• TaskSpaceImpedance</text>
+          <text x="624" y="148" class="svg-mono" font-size="10" fill="#475569">J^T(Ke - Dv + F_ff) + N^T u</text>
+          <text x="614" y="168" class="svg-mono" font-size="11.2" font-weight="600" fill="#0f172a">• JointPDController</text>
+          <text x="624" y="184" class="svg-sans" font-size="10.5" fill="#64748b">軟體關節 PD（低剛度／對照）</text>
+          <text x="614" y="204" class="svg-mono" font-size="11.2" font-weight="600" fill="#0f172a">• DirectTorqueController</text>
+          <text x="624" y="219" class="svg-sans" font-size="10.5" fill="#64748b">直通 7D 力矩（附安全限幅）</text>
+
+          <!-- Position-mode column -->
+          <rect x="838" y="92" width="210" height="136" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+          <text x="850" y="111" class="svg-mono" font-size="10.8" font-weight="700" fill="#1e40af">POSITION MODE (ctrl = q_des)</text>
+          <text x="850" y="135" class="svg-mono" font-size="11.2" font-weight="600" fill="#0f172a">• DiffIKController</text>
+          <text x="860" y="152" class="svg-mono" font-size="10" fill="#475569">mjctrl 風格：J^+ v + Null</text>
+          <text x="860" y="168" class="svg-sans" font-size="10.5" fill="#64748b">支援位置追蹤與導納對接</text>
+          <text x="850" y="194" class="svg-mono" font-size="11.2" font-weight="600" fill="#0f172a">• JointPositionController</text>
+          <text x="860" y="211" class="svg-sans" font-size="10.5" fill="#64748b">關節目標角限位直通伺服</text>
+
+          <!-- Zone 3: MuJoCo Physics Engine (500 Hz) -->
+          <rect x="572" y="322" width="504" height="162" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+          <text x="588" y="344" class="svg-mono" font-size="11.5" font-weight="700" fill="#334155">PHYSICS ENGINE · MuJoCo 3.3+ (dt = 0.002 s, Newton + Elliptic)</text>
+
+          <rect x="588" y="358" width="228" height="110" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="602" y="380" class="svg-sans" font-size="13.5" font-weight="700" fill="#0f172a">Franka Panda（MjSpec）</text>
+          <text x="602" y="400" class="svg-mono" font-size="10.6" fill="#475569">torque: &lt;motor&gt; | pos: &lt;general&gt;</text>
+          <text x="602" y="420" class="svg-sans" font-size="11.2" fill="#64748b">• gravcomp=1 內建重力補償</text>
+          <text x="602" y="438" class="svg-sans" font-size="11.2" fill="#64748b">• link7 → attachment 法蘭感測</text>
+          <text x="602" y="456" class="svg-sans" font-size="11.2" fill="#64748b">• 支援裸法蘭或夾爪模型</text>
+
+          <rect x="828" y="358" width="232" height="110" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+          <text x="842" y="380" class="svg-sans" font-size="13.5" font-weight="700" fill="#0f172a">Workpieces（mjfit）</text>
+          <text x="842" y="400" class="svg-mono" font-size="10.6" fill="#475569">JeanElsner/mjfit 精確凸分解</text>
+          <text x="842" y="420" class="svg-sans" font-size="11.2" fill="#64748b">• 圓柱／矩形插銷、齒輪、螺母</text>
+          <text x="842" y="438" class="svg-sans" font-size="11.2" fill="#64748b">• 可調間隙 clearance 與倒角</text>
+          <text x="842" y="456" class="svg-sans" font-size="11.2" fill="#64748b">• Reset 隨機偏移 (&Delta;x, &Delta;y, &Delta;&theta;)</text>
+
+          <!-- Zone 4: Sensor Suite (No Vision) -->
+          <rect x="24" y="322" width="420" height="162" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.2"/>
+          <text x="40" y="344" class="svg-mono" font-size="11.2" font-weight="700" fill="#15803d">SENSING LAYER · PROPRIOCEPTION + FORCE (NO VISION)</text>
+
+          <rect x="40" y="358" width="388" height="110" rx="5" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+          <text x="56" y="382" class="svg-sans" font-size="14" font-weight="700" fill="#0f172a">SensorSuite（跨致動模式一致觀測）</text>
+          <text x="56" y="404" class="svg-sans" font-size="11.4" fill="#475569">1. 本體：q, dq, qfrc_actuator（實際力矩）、TCP 位姿速度</text>
+          <text x="56" y="424" class="svg-sans" font-size="11.4" fill="#475569">2. 理想腕部 6D F/T：&lt;force&gt; + &lt;torque&gt; site sensor</text>
+          <text x="56" y="444" class="svg-sans" font-size="11.4" fill="#475569">3. 對照：qfrc_constraint → (J^T)^+ 估算 + LPF/雜訊</text>
+
+          <!-- Zone 5: Evaluation Harness -->
+          <rect x="24" y="532" width="1052" height="68" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+          <text x="44" y="570" class="svg-mono" font-size="12.5" font-weight="700" fill="#0f172a">EVAL HARNESS</text>
+          <line x1="164" y1="546" x2="164" y2="586" stroke="#e2e8f0" stroke-width="1.2"/>
+          <text x="182" y="560" class="svg-sans" font-size="12.2" fill="#0f172a" font-weight="600">
+            BenchmarkRunner（固定隨機種子與偏移網格批次評測多演算法與力矩／位置控制模式） → Metrics（成功率、耗時、峰值接觸力）
+          </text>
+          <text x="182" y="582" class="svg-sans" font-size="12" fill="#64748b">
+            Plotter：自動輸出 6D F/T 時間序列、TCP 軌跡追蹤誤差、多演算法成功率比較表與 CSV 實驗紀錄
+          </text>
+
+          <!-- ARROWS -->
+          <!-- 1. BasePolicy -> Controller -->
+          <line x1="428" y1="192" x2="584" y2="192" stroke="#1d4ed8" stroke-width="2" marker-end="url(#arrow-blue)"/>
+          <rect x="451" y="170" width="114" height="40" rx="3" fill="#ffffff" stroke="#bfdbfe" stroke-width="1"/>
+          <text x="508" y="187" text-anchor="middle" class="svg-mono" font-size="10.2" font-weight="600" fill="#1d4ed8">ActionCommand</text>
+          <text x="508" y="202" text-anchor="middle" class="svg-mono" font-size="9.5" fill="#64748b">pose/wrench/q/tau</text>
+
+          <!-- 2. Controller -> MuJoCo (7D ctrl 500Hz) -->
+          <line x1="884" y1="256" x2="884" y2="318" stroke="#334155" stroke-width="2" marker-end="url(#arrow-dark)"/>
+          <rect x="894" y="271" width="166" height="34" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+          <text x="977" y="286" text-anchor="middle" class="svg-mono" font-size="10.2" font-weight="600" fill="#0f172a">ctrl (tau or q_des)</text>
+          <text x="977" y="299" text-anchor="middle" class="svg-mono" font-size="9.5" fill="#64748b">500 Hz → data.ctrl[:7]</text>
+
+          <!-- 3. MuJoCo -> Controller (Fast state feedback 500Hz) -->
+          <line x1="726" y1="322" x2="726" y2="260" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arrow-muted)"/>
+          <rect x="602" y="271" width="114" height="34" rx="3" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+          <text x="659" y="286" text-anchor="middle" class="svg-mono" font-size="10" font-weight="600" fill="#475569">q, dq, J, TCP</text>
+          <text x="659" y="299" text-anchor="middle" class="svg-sans" font-size="9.5" fill="#64748b">500 Hz 內部閉環</text>
+
+          <!-- 4. MuJoCo -> SensorSuite -->
+          <line x1="572" y1="412" x2="448" y2="412" stroke="#15803d" stroke-width="2" marker-end="url(#arrow-green)"/>
+          <rect x="456" y="392" width="104" height="38" rx="3" fill="#ffffff" stroke="#bbf7d0" stroke-width="1"/>
+          <text x="508" y="408" text-anchor="middle" class="svg-mono" font-size="10.2" font-weight="600" fill="#15803d">sensordata</text>
+          <text x="508" y="422" text-anchor="middle" class="svg-mono" font-size="9.5" fill="#64748b">F/T + qfrc</text>
+
+          <!-- 5. SensorSuite -> BasePolicy -->
+          <line x1="234" y1="322" x2="234" y2="260" stroke="#15803d" stroke-width="2" marker-end="url(#arrow-green)"/>
+          <rect x="244" y="272" width="146" height="34" rx="3" fill="#ffffff" stroke="#bbf7d0" stroke-width="1"/>
+          <text x="317" y="287" text-anchor="middle" class="svg-mono" font-size="10.2" font-weight="600" fill="#15803d">Observation (50 Hz)</text>
+          <text x="317" y="300" text-anchor="middle" class="svg-sans" font-size="9.5" fill="#64748b">無視覺・含理想洞口</text>
+
+          <!-- 6. Sensing & Physics -> Eval Harness -->
+          <line x1="234" y1="484" x2="234" y2="528" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+          <text x="244" y="511" class="svg-sans" font-size="10.5" fill="#64748b">6D F/T 與狀態紀錄</text>
+
+          <line x1="824" y1="484" x2="824" y2="528" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow-muted)"/>
+          <text x="834" y="511" class="svg-sans" font-size="10.5" fill="#64748b">真值誤差與成功判定</text>
+        </svg>
+
+        <div class="diagram-caption">
+          <span>圖 1：雙迴路、雙致動模式（Torque / Position）與無視覺感測資料流。實線表示主控制／觀測路徑，虛線表示 500 Hz 內部運動學閉環與 Phase 1 軌跡規劃輔助。</span>
+          <span>環境封裝關係：<code>src/envs/</code>（<code>BaseArmEnv</code> / <code>AssemblyEnv</code>）依傳入的 <code>BaseController.actuation_mode</code> 自動配置 MuJoCo 致動器，每步 50 Hz 決策（20 ms）內部推進 10 次 500 Hz 控制與物理步進（2 ms）。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Directory Layout -->
+    <section id="layout">
+      <div class="section-header">
+        <span class="section-num">03</span>
+        <h2>專案資料夾結構（Flat <code>src/</code> Layout）</h2>
+      </div>
+      <p style="margin-bottom:14px;">
+        已移除原本 <code>src/robotarmassembling/</code> 的多餘巢狀層級，各功能模組直接置於 <code>src/</code> 之下，並於 <code>pyproject.toml</code> 設定 <code>package = false</code> 與 pytest <code>pythonpath = ["src"]</code>。
+      </p>
+
+      <pre><span class="k">RobotArmAssembling/</span>
+├── pyproject.toml                  <span class="c"># JeanElsner/mjfit fork, mujoco>=3.3, numpy, scipy, matplotlib, pytest</span>
+├── <span class="k">assets/franka_panda/</span>            <span class="c"># Franka Panda XML（panda_nohand.xml / panda.xml）與 67 個 mesh 檔</span>
+├── <span class="k">docs/</span>
+│   └── architecture_plan.html      <span class="c"># 本規劃文件</span>
+├── <span class="k">src/</span>
+│   ├── <span class="k">sim/</span>                        <span class="c"># 底層模擬建構與感測（Phase 1 起步，Phase 2 擴充工件）</span>
+│   │   ├── scene_builder.py        <span class="c"># MjSpec 動態組裝：雙致動 Panda（torque/position）+ FT 法蘭 + 工件</span>
+│   │   ├── workpieces.py           <span class="c"># 封裝 JeanElsner/mjfit（圓柱/矩形/齒輪/螺母 + 倒角 + 接觸參數）</span>
+│   │   └── sensors.py              <span class="c"># 關節狀態（qfrc_actuator）、理想 6D F/T、Jacobian Wrench、LPF 雜訊</span>
+│   ├── <span class="k">planning/</span>                   <span class="c"># 軌跡規劃（Phase 1）</span>
+│   │   └── trajectory.py           <span class="c"># Minimum-Jerk（5 次多項式）+ 四元數 SLERP 多點路徑</span>
+│   ├── <span class="k">controllers/</span>                <span class="c"># 底層控制器（500 Hz，支援 Torque 與 Position 雙模式）</span>
+│   │   ├── base.py                 <span class="c"># ActuationMode, ActionCommand, BaseController.compute_ctrl()</span>
+│   │   ├── task_impedance.py       <span class="c"># [torque] 任務空間阻抗控制（含 Leash 限幅、可變剛度、Null-space）</span>
+│   │   ├── joint_pd.py             <span class="c"># [torque] 軟體關節 PD 控制（低剛度柔順／對照組）</span>
+│   │   ├── direct_torque.py        <span class="c"># [torque] 力矩直通模式（附力矩上限安全保護）</span>
+│   │   ├── diff_ik.py              <span class="c"># [position] mjctrl 風格阻尼最小二乘 Diff-IK + Null-space</span>
+│   │   └── joint_position.py       <span class="c"># [position] 關節角度限位直通內建位置伺服</span>
+│   ├── <span class="k">envs/</span>                       <span class="c"># 標準化環境層（可供未來各種測試複用）</span>
+│   │   ├── base_arm_env.py         <span class="c"># Phase 1：純手臂多點追蹤環境（無碰撞、自動匹配控制器致動模式）</span>
+│   │   └── assembly_env.py         <span class="c"># Phase 2：盲組裝環境（理想洞口 + 隨機偏移 + 成功判定）</span>
+│   ├── <span class="k">policies/</span>                   <span class="c"># 上層演算法庫（50 Hz，未來新增演算法只需放這裡）</span>
+│   │   ├── base.py                 <span class="c"># BasePolicy 介面：reset(obs), act(obs) -> ActionCommand</span>
+│   │   ├── docking_common.py       <span class="c"># ForceDockingBase、ArchimedeanSpiral 與自適應柔度限幅</span>
+│   │   ├── waypoint_follower.py    <span class="c"># Phase 1：串接 TrajectoryPlanner 追蹤多點位姿</span>
+│   │   ├── spiral_search.py        <span class="c"># Phase 3 Baseline 1：定力下壓 + 阿基米德螺旋搜尋</span>
+│   │   ├── admittance_docking.py   <span class="c"># Phase 3 Baseline 2：依橫向力／尖端彎矩即時修正的導納對接</span>
+│   │   └── rl_policy.py            <span class="c"># 預留：接 PyTorch / SB3 神經網路策略</span>
+│   └── <span class="k">eval/</span>                       <span class="c"># 統一評測與繪圖（Phase 4）</span>
+│       ├── metrics.py              <span class="c"># 成功率、對接時間、峰值／均方根接觸力、最終深度與偏移誤差</span>
+│       ├── runner.py               <span class="c"># 固定隨機種子批次評測多演算法並輸出 CSV</span>
+│       └── plotter.py              <span class="c"># 繪製 6D F/T 時間序列、TCP 軌跡與多演算法對比圖</span>
+├── <span class="k">scripts/</span>                        <span class="c"># 可直接執行的實驗與視覺化腳本</span>
+└── <span class="k">tests/</span>                          <span class="c"># pytest 自動化單元測試</span></pre>
+    </section>
+
+    <!-- Section 4: Interfaces -->
+    <section id="interfaces">
+      <div class="section-header">
+        <span class="section-num">04</span>
+        <h2>核心介面契約與演算法擴充</h2>
+      </div>
+      <p style="margin-bottom:14px;">
+        為了讓後續調整與比較多種演算法（經典力控、導納、可變阻抗、RL 等）只需最小改動，所有環境、控制器與策略皆透過固定的資料契約溝通：
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-tag tag-green">Observation（無視覺觀測）</span>
+          <h3>Policy 每步可讀取的標準欄位</h3>
+          <ul class="clean">
+            <li><code>q</code> (7,), <code>dq</code> (7,), <code>tau_measured</code> (7,)：關節位置、速度、與實際致動力矩（讀取 <code>qfrc_actuator</code>）。</li>
+            <li><code>tcp_pos</code> (3,), <code>tcp_quat</code> (4,), <code>tcp_vel</code> (6,)：由正向運動學取得的末端位姿與速度。</li>
+            <li><code>nominal_hole_pos</code> (3,), <code>nominal_hole_quat</code> (4,)：<strong>理想（未偏移）洞口位姿</strong>。</li>
+            <li><code>wrench_ft</code> (6,)：腕部理想 6D F/T 讀數（可選擇開啟濾波與雜訊）。</li>
+            <li><code>wrench_jac</code> (6,)：由 <code>qfrc_constraint</code> 與 (J<sup>T</sup>)<sup>+</sup> 反推之 6D wrench（對照用）。</li>
+            <li><code>last_action</code>：前一步發出的動作指令。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-blue">ActionCommand（多模式控制指令）</span>
+          <h3>上層指令與底層控制器對應</h3>
+          <ul class="clean">
+            <li><code>mode="pose"</code> / <code>"delta_pose"</code>：目標位姿或增量（可帶速度前饋 <code>vel</code> 與剛度 <code>stiffness</code>），可接 <code>TaskSpaceImpedance</code>（力矩）或 <code>DiffIKController</code>（位置）。</li>
+            <li><code>mode="wrench"</code>：末端期望力／力矩 F<sub>cmd</sub> → <code>TaskSpaceImpedance</code>（<code>K=0</code> + 前饋力）。</li>
+            <li><code>mode="joint_pos"</code>：7D 關節目標角 → <code>JointPDController</code>（力矩）或 <code>JointPositionController</code>（位置）。</li>
+            <li><code>mode="torque"</code>：7D 關節力矩 → <code>DirectTorqueController</code> 限幅後直通。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>致動模式</th>
+              <th>控制器類別</th>
+              <th>MuJoCo 致動器</th>
+              <th><code>data.ctrl[:7]</code> 物理意義</th>
+              <th>典型用途</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>"torque"</code></td>
+              <td><code>TaskSpaceImpedanceController</code></td>
+              <td><code>&lt;motor&gt;</code>（±87 / ±12 N·m）</td>
+              <td>關節力矩 &tau;（N·m）</td>
+              <td>Phase 1 柔順追蹤、Phase 2–4 主力阻抗對接</td>
+            </tr>
+            <tr>
+              <td><code>"torque"</code></td>
+              <td><code>JointPDController</code></td>
+              <td><code>&lt;motor&gt;</code>（±87 / ±12 N·m）</td>
+              <td>關節力矩 &tau;（N·m）</td>
+              <td>低剛度關節阻抗、RL 關節空間追蹤對照</td>
+            </tr>
+            <tr>
+              <td><code>"torque"</code></td>
+              <td><code>DirectTorqueController</code></td>
+              <td><code>&lt;motor&gt;</code>（±87 / ±12 N·m）</td>
+              <td>關節力矩 &tau;（N·m）</td>
+              <td>上層直接輸出 7D 力矩之 RL／進階控制律</td>
+            </tr>
+            <tr>
+              <td><code>"position"</code></td>
+              <td><code>DiffIKController</code></td>
+              <td><code>&lt;general&gt;</code> 位置伺服</td>
+              <td>目標關節角 q<sub>des</sub>（rad）</td>
+              <td><code>mjctrl</code> 風格運動學追蹤、位置介面導納對接</td>
+            </tr>
+            <tr>
+              <td><code>"position"</code></td>
+              <td><code>JointPositionController</code></td>
+              <td><code>&lt;general&gt;</code> 位置伺服</td>
+              <td>目標關節角 q<sub>des</sub>（rad）</td>
+              <td>快速歸位（Homing）、關節空間純位置測試</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Section 5: Phased Roadmap -->
+    <section id="roadmap">
+      <div class="section-header">
+        <span class="section-num">05</span>
+        <h2>分階段實作與驗收計畫</h2>
+      </div>
+
+      <div class="phase-list">
+        <div class="phase-item">
+          <div>
+            <div class="phase-id">Phase 0</div>
+            <span class="card-tag tag-green">已完成</span>
+          </div>
+          <div>
+            <div class="phase-col-title">建置項目</div>
+            <p>移除 <code>src/robotarmassembling/</code>；更新 <code>pyproject.toml</code> 切換至 <code>JeanElsner/mjfit</code> fork 並安裝 <code>scipy</code>；取得 Franka Panda XML 與 67 個 mesh 資產。</p>
+          </div>
+          <div>
+            <div class="phase-col-title">驗收標準</div>
+            <p><code>uv sync</code> 通過；MuJoCo 成功載入 <code>panda_nohand.xml</code>（nq=7）與 <code>panda.xml</code>（nq=9）。</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div>
+            <div class="phase-id">Phase 1</div>
+            <span class="card-tag tag-green">已完成</span>
+          </div>
+          <div>
+            <div class="phase-col-title">建置項目</div>
+            <p>實作雙致動 <code>scene_builder.py</code>、<code>task_impedance.py</code>、<code>diff_ik.py</code>、<code>joint_pd.py</code>、<code>joint_position.py</code>、<code>direct_torque.py</code>、<code>trajectory.py</code>（Min-Jerk + SLERP）、<code>base_arm_env.py</code> 與 <code>waypoint_follower.py</code>。</p>
+          </div>
+          <div>
+            <div class="phase-col-title">驗收標準</div>
+            <p>同一條 3–5 點 3D 位姿軌跡分別以「力矩阻抗」與「位置 Diff-IK」皆可平滑追蹤無抖動；穩態位置誤差 &lt; 1 mm、姿態誤差 &lt; 1&deg;，並自動繪製對比誤差曲線與通過 pytest。</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div>
+            <div class="phase-id">Phase 2</div>
+            <span class="card-tag tag-green">已完成</span>
+          </div>
+          <div>
+            <div class="phase-col-title">建置項目</div>
+            <p>實作 <code>workpieces.py</code>（圓柱 8 mm / 矩形 12&times;8 mm 插銷）、整合 <code>scene_builder.py</code> 工件組裝、<code>sensors.py</code>（6D F/T + Jacobian 估算 + LPF/雜訊）與 <code>assembly_env.py</code>。</p>
+          </div>
+          <div>
+            <div class="phase-col-title">驗收標準</div>
+            <p>Sanity check：零偏移下壓順利插到底；偏心 3 mm 碰撞孔口與 1.5 mm 倒角接觸時，F<sub>z</sub> 與側向力／力矩呈現清晰方向性訊號，無穿模、無 NaN；已驗證 <code>wrench_ft</code> 與 <code>wrench_jac</code> 世界座標 TCP 對齊與雙致動模式（Torque Impedance / Position Diff-IK）。</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div>
+            <div class="phase-id">Phase 3</div>
+            <span class="card-tag tag-green">已完成</span>
+          </div>
+          <div>
+            <div class="phase-col-title">建置項目</div>
+            <p>實作共用基底 <code>docking_common.py</code>（<code>ForceDockingBase</code>、<code>ArchimedeanSpiral</code> 與線上柔度自適應 <code>z_leash</code>）及兩個純力回授 Baseline 策略：<code>spiral_search.py</code>（定力阿基米德螺旋搜尋）與 <code>admittance_docking.py</code>（尖端力矩 CoP 導引 + 側向力導納 + 阻尼虛擬 RCC），皆相容力矩阻抗與位置 Diff-IK。</p>
+          </div>
+          <div>
+            <div class="phase-col-title">驗收標準</div>
+            <p>在 8 mm 圓柱插銷任務中（0.5 mm 間隙、有倒角、隨機偏移 &plusmn;5 mm），全部 4 種（策略 &times; 控制器）組合達成 100% 成功率，且 50 Hz 與 500 Hz 峰值接觸力皆受控於 &lt; 15 N；已通過 <code>wrench_jac</code>、<code>SensorNoiseConfig</code> 與嚴格無視覺驗證。</p>
+          </div>
+        </div>
+
+        <div class="phase-item">
+          <div>
+            <div class="phase-id">Phase 4</div>
+            <span class="card-tag tag-blue">下一步</span>
+          </div>
+          <div>
+            <div class="phase-col-title">建置項目</div>
+            <p>建置 <code>eval/runner.py</code>、<code>metrics.py</code>、<code>plotter.py</code>，進行難度梯度與「力矩阻抗 vs. 位置導納」對比評測（間隙 0.5 → 0.1 mm、無倒角、加感測雜訊、矩形／齒輪／螺母）。</p>
+          </div>
+          <div>
+            <div class="phase-col-title">驗收標準</div>
+            <p>一鍵輸出多演算法與雙控制模式的成功率、平均對接時間與峰值接觸力比較表、CSV 紀錄與 6D F/T 曲線圖。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>RobotArmAssembling · Architecture &amp; Implementation Plan (Rev 1.2)</span>
+      <span>Reference: JeanElsner/mjlab_assembly · JeanElsner/mjfit · kevinzakka/mjctrl</span>
+    </footer>
+  </div>
+</body>
+</html>

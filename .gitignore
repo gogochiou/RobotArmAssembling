@@ -1,0 +1,41 @@
+# Virtual environments & local env files
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Testing, linting & type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Packaging & build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Generated experiment plots, CSVs & logs
+outputs/
+logs/
+
+# Local agent & editor config
+.agents/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
