@@ -840,15 +840,15 @@
         <div class="phase-item">
           <div>
             <div class="phase-id">Phase 4</div>
-            <span class="card-tag tag-blue">下一步</span>
+            <span class="card-tag tag-green">已完成</span>
           </div>
           <div>
             <div class="phase-col-title">建置項目</div>
-            <p>建置 <code>eval/runner.py</code>、<code>metrics.py</code>、<code>plotter.py</code>，進行難度梯度與「力矩阻抗 vs. 位置導納」對比評測（間隙 0.5 → 0.1 mm、無倒角、加感測雜訊、矩形／齒輪／螺母）。</p>
+            <p>建置 <code>eval/metrics.py</code>、<code>runner.py</code>、<code>plotter.py</code> 與 <code>scripts/run_benchmark.py</code>，提供可插拔 <code>PolicySpec</code> / <code>ControllerSpec</code> 評測引擎與 7 階段難度梯度（圓柱間隙 0.507 → 0.20 → 0.10 mm、無倒角、感測雜訊、<code>wrench_jac</code> 通道、12&times;8 mm 矩形插銷；齒輪／螺母留待後續擴充）。</p>
           </div>
           <div>
             <div class="phase-col-title">驗收標準</div>
-            <p>一鍵輸出多演算法與雙控制模式的成功率、平均對接時間與峰值接觸力比較表、CSV 紀錄與 6D F/T 曲線圖。</p>
+            <p>固定隨機種子配對評測，一鍵輸出多演算法與雙控制模式的成功率、對接時間與 50/500 Hz 接觸力比較表、<code>summary.csv</code> / <code>episodes.csv</code> / <code>report.md</code>、難度梯度總覽圖與 6D F/T 診斷曲線圖，並通過 Phase 1–4 完整 pytest 測試。</p>
           </div>
         </div>
       </div>
