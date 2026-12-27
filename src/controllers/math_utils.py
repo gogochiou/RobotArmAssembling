@@ -99,6 +99,63 @@ def twist_z(q: np.ndarray) -> np.ndarray:
     return quat_normalize(t)
 
 
+def swing_twist_axis(q: np.ndarray, axis_unit: np.ndarray) -> np.ndarray:
+    """Extract the pure twist quaternion about an arbitrary unit vector ``axis_unit``.
+
+    Handles the 180-deg swing degeneracy (where ``w ≈ 0`` and the vector part is
+    orthogonal to ``axis_unit``) by returning the identity quaternion.
+    """
+    qn = quat_normalize(q)
+    a = np.asarray(axis_unit, dtype=np.float64).reshape(3)
+    a_norm = float(np.linalg.norm(a))
+    if a_norm < 1e-12:
+        raise ValueError(f"axis_unit must be non-zero, got {axis_unit}.")
+    a = a / a_norm
+    proj = float(np.dot(qn[1:], a)) * a
+    twist = np.array([qn[0], proj[0], proj[1], proj[2]], dtype=np.float64)
+    if float(np.linalg.norm(twist)) < 1e-12:
+        return np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    return quat_normalize(twist)
+
+
+def quat_to_mat(q: np.ndarray) -> np.ndarray:
+    """Convert unit quaternion ``(w, x, y, z)`` to a ``(3, 3)`` rotation matrix."""
+    qn = quat_normalize(q)
+    w, x, y, z = float(qn[0]), float(qn[1]), float(qn[2]), float(qn[3])
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array(
+        [
+            [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
+            [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+            [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def mat_to_quat(R: np.ndarray) -> np.ndarray:
+    """Convert a ``(3, 3)`` rotation matrix to MuJoCo ``(w, x, y, z)`` unit quaternion."""
+    mat = np.asarray(R, dtype=np.float64).reshape(9)
+    q = np.empty(4, dtype=np.float64)
+    mujoco.mju_mat2Quat(q, mat)
+    return quat_normalize(q)
+
+
+def skew(v: np.ndarray) -> np.ndarray:
+    """Return the ``(3, 3)`` skew-symmetric cross-product matrix ``[v]_x``."""
+    vx, vy, vz = float(v[0]), float(v[1]), float(v[2])
+    return np.array(
+        [
+            [0.0, -vz, vy],
+            [vz, 0.0, -vx],
+            [-vy, vx, 0.0],
+        ],
+        dtype=np.float64,
+    )
+
+
 def quat_rotate_vec(q: np.ndarray, v: np.ndarray) -> np.ndarray:
     """Rotate 3D vector ``v`` by unit quaternion ``q = (w, x, y, z)``."""
     w, x, y, z = float(q[0]), float(q[1]), float(q[2]), float(q[3])

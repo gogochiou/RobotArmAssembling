@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RobotArmAssembling — Phase 5：SE(3) 任務座標系與 6-DoF 空間裝配實作計畫 (Rev 1.2)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
+    onload="renderMathInElement(document.body, {
+      delimiters: [
+        {left: '$$', right: '$$', display: true},
+        {left: '$', right: '$', display: false}
+      ],
+      throwOnError: false
+    });"></script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --green-border: #bbf7d0;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #be123c;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+      --violet: #6d28d9;
+      --violet-soft: #f5f3ff;
+      --violet-border: #ddd6fe;
+      --sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.75;
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 40px 24px 80px;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+    }
+
+    .doc-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      margin-bottom: 10px;
+    }
+
+    .lead {
+      color: var(--ink-secondary);
+      max-width: 960px;
+      margin-bottom: 18px;
+    }
+
+    .spec-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .spec-pill {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+
+    .spec-pill.verified {
+      background: var(--green-soft);
+      border-color: var(--green-border);
+      color: var(--green);
+      font-weight: 600;
+    }
+
+    /* TOC */
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 20px;
+      padding: 12px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 32px;
+      font-size: 13.5px;
+      position: sticky;
+      top: 12px;
+      z-index: 20;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    nav.toc a { color: var(--ink-secondary); text-decoration: none; font-weight: 500; }
+    nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+
+    /* Sections */
+    section { margin-bottom: 44px; scroll-margin-top: 72px; }
+
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-num { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--accent); }
+    h2 { font-size: 20px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+    h3 { font-size: 15.5px; font-weight: 700; color: var(--ink); margin-bottom: 8px; }
+    h4 { font-size: 14px; font-weight: 700; color: var(--ink); margin: 16px 0 6px; }
+    p { color: var(--ink-secondary); margin-bottom: 10px; }
+    p:last-child { margin-bottom: 0; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.86em;
+      background: var(--surface-subtle);
+      color: var(--ink);
+      padding: 1.5px 5px;
+      border-radius: 3px;
+    }
+
+    /* Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px 22px;
+    }
+
+    .card + .card { margin-top: 16px; }
+    .grid-2 .card + .card, .grid-3 .card + .card { margin-top: 0; }
+
+    .card-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 3px;
+      margin-bottom: 10px;
+      border: 1px solid transparent;
+    }
+
+    .tag-blue { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .tag-green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .tag-amber { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
+    .tag-rose { background: var(--rose-soft); color: var(--rose); border-color: var(--rose-border); }
+    .tag-violet { background: var(--violet-soft); color: var(--violet); border-color: var(--violet-border); }
+    .tag-slate { background: var(--surface-subtle); color: var(--ink-secondary); border-color: var(--border); }
+
+    /* Callouts */
+    .callout {
+      border-radius: 6px;
+      padding: 14px 18px;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      border-left-width: 4px;
+      font-size: 14px;
+    }
+    .callout-info { background: var(--accent-soft); border-color: var(--accent-border); border-left-color: var(--accent); }
+    .callout-warn { background: var(--amber-soft); border-color: var(--amber-border); border-left-color: var(--amber); }
+    .callout-danger { background: var(--rose-soft); border-color: var(--rose-border); border-left-color: var(--rose); }
+    .callout-ok { background: var(--green-soft); border-color: var(--green-border); border-left-color: var(--green); }
+    .callout strong { color: var(--ink); }
+
+    /* Math Box */
+    .math-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 5px;
+      padding: 14px 18px;
+      margin: 12px 0;
+      overflow-x: auto;
+    }
+    .math-box.revised { border-left-color: var(--green); }
+    .math-box .math-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+    .math-box.revised .math-label { color: var(--green); }
+    .math-box .katex-display { margin: 6px 0; }
+
+    /* Lists */
+    ul.clean { padding-left: 0; list-style: none; }
+    ul.clean li {
+      position: relative;
+      padding-left: 16px;
+      color: var(--ink-secondary);
+      margin-bottom: 6px;
+    }
+    ul.clean li::before { content: "–"; position: absolute; left: 0; color: var(--ink-muted); }
+    ol.numbered { padding-left: 20px; color: var(--ink-secondary); }
+    ol.numbered li { margin-bottom: 7px; }
+
+    /* Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-subtle); font-weight: 600; color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--ink-secondary); }
+
+    /* Code block */
+    pre {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 16px 18px;
+      border-radius: 6px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+    pre .c { color: #94a3b8; }
+    pre .k { color: #93c5fd; }
+    pre .s { color: #86efac; }
+    pre .t { color: #fcd34d; }
+
+    /* Diagram Frame */
+    .diagram-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    .diagram-frame svg { display: block; width: 100%; min-width: 860px; height: auto; }
+    .diagram-frame svg text.svg-sans { font-family: var(--sans); }
+    .diagram-frame svg text.svg-mono { font-family: var(--mono); }
+    .diagram-caption {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    /* Subphase Banner */
+    .subphase {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 24px;
+      overflow: hidden;
+    }
+    .subphase-head {
+      padding: 16px 22px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .subphase-title { display: flex; align-items: center; gap: 10px; }
+    .subphase-badge {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 4px;
+      background: var(--accent);
+      color: #ffffff;
+    }
+    .subphase-badge.b52 { background: var(--amber); }
+    .subphase-badge.b53 { background: var(--green); }
+    .subphase-body { padding: 20px 24px; }
+
+    /* Question Cards */
+    .q-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+    .q-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--violet);
+      border-radius: 6px;
+      padding: 14px 18px;
+    }
+    .q-title { font-weight: 700; color: var(--ink); font-size: 14.5px; margin-bottom: 5px; }
+    .q-meta { font-family: var(--mono); font-size: 11px; color: var(--violet); margin-bottom: 4px; }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      header { padding: 22px 20px; }
+      nav.toc { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="doc-meta">Phase 5 Implementation Specification / Rev 1.2 (Decisions Locked · Ready for Execution) / 2026-12-26</div>
+      <h1>Phase 5：$\mathrm{SE}(3)$ 任務座標系、6-DoF 空間裝配與主動順應控制實作計畫</h1>
+      <p class="lead">
+        將 <code>RobotArmAssembling</code> 從「世界 $-Z$ 軸垂直、零傾角」的 2D+1D 盲裝配平台，升級為支援<strong>任意 3D 擺放姿態（垂直／水平／任意傾角）</strong>、<strong>6-DoF 位置與姿態誤差 $(\Delta u, \Delta v, \Delta w, \Delta\alpha, \Delta\beta, \Delta\gamma)$</strong>、<strong>張量旋轉阻抗與慣量解耦阻尼</strong>、以及<strong>6D 空間力旋量主動順應（Exact Active RCC + Swing×Twist 導納 + Tilt-and-Align）</strong>的完整測試平台。本版（Rev 1.1）已整合獨立 Subagent 對照實際原始碼與 MuJoCo 4.2.0 運動學／動力學實測後之完整修正項目。
+      </p>
+      <div class="spec-strip">
+        <span class="spec-pill">Sub-phases: 5.1 Env &amp; 6D Bench → 5.2 SE(3) Control → 5.3 6D Policies</span>
+        <span class="spec-pill">Manifold: SE(3) Task-Frame Formalism</span>
+        <span class="spec-pill">Sim: MuJoCo 4.2.0 (Verified IK &amp; OSIM)</span>
+        <span class="spec-pill verified">Subagent Reviewed · 6/6 Decisions Locked</span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="文件目錄">
+      <a href="#conventions">01 設計目標與座標系約定</a>
+      <a href="#math">02 完整數學推導 (已校驗)</a>
+      <a href="#architecture">03 系統架構演進</a>
+      <a href="#subphases">04 三小階段實作計畫 (5.1 / 5.2 / 5.3)</a>
+      <a href="#benchmarks">05 6-DoF 基準場景與驗收指標</a>
+      <a href="#risks">06 工程風險與邊界條件</a>
+      <a href="#review">07 Subagent 審查紀錄、關鍵提問與建議</a>
+    </nav>
+
+    <!-- ==================== Section 1 ==================== -->
+    <section id="conventions">
+      <div class="section-header">
+        <span class="section-num">01</span>
+        <h2>設計目標與嚴格座標系約定（Coordinate Frame Conventions）</h2>
+      </div>
+
+      <p>
+        Phase 5 最大的工程風險在於<strong>四元數乘法順序、接觸力正負號、剛體力矩遷移與孔座原點語義的不一致</strong>。本節統一全系統 5 個核心座標系，並與現有 <code>scene_builder.py</code>、<code>workpieces.py</code>、<code>sensors.py</code> 及 <code>test_phase2.py</code> 嚴格對齊。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>座標系符號</th>
+              <th>MuJoCo 物件</th>
+              <th>原點位置</th>
+              <th>局部 $+z$ 軸物理意義</th>
+              <th>備註與既有程式對應</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>$\mathcal{F}_W$</td>
+              <td><code>worldbody</code></td>
+              <td>機械手臂底座原點</td>
+              <td>世界重力反方向（向上 $+\hat{\mathbf{e}}_z$）</td>
+              <td>重力向量 $\mathbf{g}^W = [0, 0, -9.81]^T\ \mathrm{m/s^2}$</td>
+            </tr>
+            <tr>
+              <td>$\mathcal{F}_F$</td>
+              <td>site <code>flange</code></td>
+              <td><code>attachment</code> 法蘭端面中心</td>
+              <td>沿工具方向朝外（<code>HOME_QPOS</code> 時朝世界 $-Z$）</td>
+              <td>F/T 感測器量測原點與本體偏壓所屬座標系</td>
+            </tr>
+            <tr>
+              <td>$\mathcal{F}_{\text{tcp}}$</td>
+              <td>site <code>tcp</code></td>
+              <td>法蘭沿 $+z_F$ 偏移 $L_{\text{tcp}} = 0.1034\ \mathrm{m}$</td>
+              <td>沿插銷指向尖端（<code>+z_tcp</code> 為插入前進方向）</td>
+              <td>$R_{\text{tcp}} = R_F$；<code>quat_rotate_z(q_tcp, L_exp)</code> 指向 <code>tip</code></td>
+            </tr>
+            <tr>
+              <td>$\mathcal{F}_{\text{tip}}$</td>
+              <td>site <code>tip</code></td>
+              <td>插銷底面中心（距 TCP 為 $L_{\text{exp}}$）</td>
+              <td>由尖端指回法蘭（與 $+z_{\text{tcp}}$ 反向）</td>
+              <td><code>peg_body</code> 相對法蘭繞 $Y$ 轉 $180^\circ$：$R_{\text{tip}} = R_{\text{tcp}} R_y(\pi)$</td>
+            </tr>
+            <tr>
+              <td>$\mathcal{F}_M$ / $\mathcal{F}_T$</td>
+              <td>site <code>mouth</code>（名義值）</td>
+              <td>孔口上表面中心</td>
+              <td><strong>垂直孔口朝孔外</strong>（離開孔洞之法向量 $+\hat{\mathbf{z}}_T$）</td>
+              <td>名義任務座標系 $T_{WT} = (R_T, \mathbf{p}_T)$；插入方向為 $-\hat{\mathbf{z}}_T$</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-warn">
+        <strong>[Rev 1.1 修正] 孔座底座原點 vs. 孔口中心語義 + 獨立治具支架：</strong>
+        在 <code>workpieces.py:338-391</code> 中，<code>socket_body</code> 的位置 <code>nominal_socket_pos</code> 是<strong>孔座底部原點</strong>，而 <code>mouth</code> 位於其局部 <code>[0, 0, H_socket]</code>（$H_{\text{socket}} = 0.060\ \mathrm{m}$）。為避免任意旋轉時混淆，新增輔助函式 <code>socket_origin_from_mouth(mouth_pos, socket_quat, socket_height)</code> 明確換算 $\mathbf{p}_{\text{socket}} = \mathbf{p}_M - R_T [0, 0, H_{\text{socket}}]^T$；且針對水平／斜角擺放，落地支撐架應作為靜態幾何體掛載於 <code>worldbody</code>（與 mocap <code>socket_body</code> 留有間隙），避免施加傾角擾動時支架歪斜穿地。
+      </div>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1040 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="垂直與水平任務座標系對照圖">
+          <defs>
+            <marker id="arr-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#dc2626"/></marker>
+            <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#2563eb"/></marker>
+            <marker id="arr-k" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#334155"/></marker>
+          </defs>
+
+          <!-- Left Panel: Vertical Case -->
+          <rect x="16" y="16" width="470" height="318" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="34" y="42" class="svg-sans" font-size="14" font-weight="700" fill="#0f172a">案例 A：垂直向下對接（Phase 1–4 基準）</text>
+          <text x="34" y="61" class="svg-mono" font-size="11" fill="#64748b">q_M = (1, 0, 0, 0) → R_T = I, R_tcp* = R_y(π)</text>
+
+          <!-- Socket vertical -->
+          <rect x="150" y="214" width="170" height="90" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+          <rect x="208" y="214" width="54" height="62" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+          <circle cx="235" cy="214" r="4" fill="#15803d"/>
+          <text x="245" y="209" class="svg-mono" font-size="11" fill="#15803d" font-weight="700">mouth (p_T)</text>
+          <circle cx="235" cy="304" r="3.5" fill="#475569"/>
+          <text x="244" y="318" class="svg-mono" font-size="10" fill="#64748b">socket_base (z=0.0005)</text>
+
+          <!-- Task frame axes at mouth -->
+          <line x1="235" y1="214" x2="235" y2="156" stroke="#2563eb" stroke-width="2" marker-end="url(#arr-b)"/>
+          <text x="241" y="162" class="svg-mono" font-size="11" fill="#2563eb">+z_T (出孔 / 反力 f_n&gt;0)</text>
+          <line x1="235" y1="214" x2="295" y2="214" stroke="#dc2626" stroke-width="2" marker-end="url(#arr-r)"/>
+          <text x="298" y="218" class="svg-mono" font-size="11" fill="#dc2626">+x_T (u)</text>
+
+          <!-- Peg vertical -->
+          <rect x="218" y="96" width="34" height="72" rx="2" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+          <circle cx="235" cy="96" r="4" fill="#1d4ed8"/>
+          <text x="258" y="100" class="svg-mono" font-size="11" fill="#1d4ed8">tcp</text>
+          <circle cx="235" cy="168" r="4" fill="#d97706"/>
+          <text x="172" y="172" class="svg-mono" font-size="11" fill="#b45309">tip</text>
+          <line x1="235" y1="96" x2="235" y2="140" stroke="#334155" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#arr-k)"/>
+          <text x="148" y="126" class="svg-mono" font-size="10.5" fill="#334155">+z_tcp = -z_T</text>
+
+          <!-- Gravity arrow -->
+          <line x1="76" y1="124" x2="76" y2="184" stroke="#64748b" stroke-width="2" marker-end="url(#arr-k)"/>
+          <text x="54" y="204" class="svg-mono" font-size="11" fill="#475569">g (沿軸向)</text>
+
+          <!-- Right Panel: Horizontal Case (IK-Verified!) -->
+          <rect x="514" y="16" width="510" height="318" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+          <text x="532" y="42" class="svg-sans" font-size="14" font-weight="700" fill="#0f172a">案例 B：水平側插對接（IK 實測甜蜜點，面朝 -X）</text>
+          <text x="532" y="61" class="svg-mono" font-size="11" fill="#1e40af">mouth=(0.55,0,0.55), base=(0.61,0,0.55), R_T=R_y(-π/2)</text>
+
+          <!-- Floor line -->
+          <line x1="534" y1="310" x2="1004" y2="310" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="540" y="303" class="svg-mono" font-size="10.2" fill="#64748b">floor z = 0（孔口離地 55 cm：σ_min=0.191, 關節餘量 ≥17.5°）</text>
+
+          <!-- Static worldbody fixture stand (decoupled from mocap socket) -->
+          <rect x="944" y="126" width="38" height="184" fill="#cbd5e1" stroke="#64748b" stroke-width="1.2"/>
+          <text x="932" y="294" class="svg-mono" font-size="9.2" fill="#475569">worldbody 支架</text>
+
+          <!-- Horizontal mocap socket -->
+          <rect x="822" y="114" width="112" height="132" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+          <rect x="822" y="153" width="70" height="54" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+          <circle cx="822" cy="180" r="4" fill="#15803d"/>
+          <text x="824" y="106" class="svg-mono" font-size="10.8" fill="#15803d" font-weight="700">mouth (0.55,0,0.55)</text>
+          <circle cx="934" cy="180" r="3.5" fill="#475569"/>
+          <text x="892" y="262" class="svg-mono" font-size="9.5" fill="#475569">base (0.61)</text>
+
+          <!-- Task frame axes at horizontal mouth -->
+          <line x1="822" y1="180" x2="754" y2="180" stroke="#2563eb" stroke-width="2" marker-end="url(#arr-b)"/>
+          <text x="692" y="220" class="svg-mono" font-size="11" fill="#2563eb">+z_T (出孔 -X_W)</text>
+          <line x1="822" y1="180" x2="822" y2="124" stroke="#dc2626" stroke-width="2" marker-end="url(#arr-r)"/>
+          <text x="828" y="126" class="svg-mono" font-size="11" fill="#dc2626">+x_T (+Z_W, u)</text>
+
+          <!-- Peg horizontal -->
+          <rect x="650" y="163" width="90" height="34" rx="2" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+          <circle cx="650" cy="180" r="4" fill="#1d4ed8"/>
+          <text x="618" y="184" class="svg-mono" font-size="11" fill="#1d4ed8">tcp</text>
+          <circle cx="740" cy="180" r="4" fill="#d97706"/>
+          <text x="730" y="156" class="svg-mono" font-size="11" fill="#b45309">tip</text>
+          <line x1="650" y1="180" x2="704" y2="180" stroke="#334155" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#arr-k)"/>
+          <text x="646" y="152" class="svg-mono" font-size="10.5" fill="#334155">+z_tcp = +X_W</text>
+
+          <!-- Gravity orthogonal arrow -->
+          <line x1="572" y1="130" x2="572" y2="195" stroke="#be123c" stroke-width="2" marker-end="url(#arr-r)"/>
+          <text x="534" y="216" class="svg-mono" font-size="11" fill="#be123c">g ⊥ 插入軸！</text>
+          <text x="534" y="232" class="svg-sans" font-size="10.5" fill="#9f1239">產生側向剪力與</text>
+          <text x="534" y="247" class="svg-sans" font-size="10.5" fill="#9f1239">姿態相關彎矩</text>
+        </svg>
+        <div class="diagram-caption">
+          圖 1：統一任務座標系 $\mathcal{F}_T$ 與實測可達之水平治具配置。無論孔口垂直、水平或任意傾斜，$+\hat{\mathbf{z}}_T$ 恆指向孔外（環境推回插銷之法向反力 $f_n > 0$），切平面 $\mathrm{span}(\hat{\mathbf{x}}_T, \hat{\mathbf{y}}_T)$ 恆為 2D 搜尋平面，而插入軸恆為 $-\hat{\mathbf{z}}_T$。
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <strong>相容性不變量（Backward-Compatibility Invariant）：</strong>
+        當 <code>nominal_socket_quat = (1, 0, 0, 0)</code>（即 $R_T = I_3$）且 $\Delta w = \Delta\alpha = \Delta\beta = 0$ 時，所有 $\mathrm{SE}(3)$ 公式<strong>精確退化</strong>為 Phase 1–4 的世界 Z 軸算式，確保現有 <code>tests/test_phase1.py</code>～<code>test_phase4.py</code> 全部零破壞通過。
+      </div>
+    </section>
+
+    <!-- ==================== Section 2 ==================== -->
+    <section id="math">
+      <div class="section-header">
+        <span class="section-num">02</span>
+        <h2>完整數學推導（經 MuJoCo 4.2.0 與 Subagent 校驗修正）</h2>
+      </div>
+
+      <!-- 2.1 -->
+      <div class="card">
+        <span class="card-tag tag-blue">2.1 任務座標系、目標對齊姿態與相對深度定義</span>
+        <h3>任意 3D 洞口之名義目標位姿、6-DoF 擾動與 $\Delta w$ 深度相容</h3>
+        <p>
+          設無視覺觀測提供的名義孔口位姿為 $T_{WT} = (R_T, \mathbf{p}_T) \in \mathrm{SE}(3)$，其中 $R_T = \mathrm{Rot}(\mathbf{q}_T) = [\hat{\mathbf{x}}_T, \hat{\mathbf{y}}_T, \hat{\mathbf{z}}_T] \in \mathrm{SO}(3)$。因 <code>peg_body</code> 在法蘭下固定旋轉 $R_y(\pi) = \mathrm{diag}(-1, 1, -1)$（四元數 $\mathbf{q}_y(\pi) = (0, 0, 1, 0)$），使 <code>tip</code> 座標系與 <code>mouth</code> 重合的<strong>目標 TCP 姿態</strong>為：
+        </p>
+        <div class="math-box">
+          <div class="math-label">Target Alignment Orientation &amp; Hover Waypoint</div>
+          $$R_{\text{tcp}}^* = R_T R_y(\pi), \qquad \mathbf{q}_{\text{tcp}}^* = \mathbf{q}_T \otimes \mathbf{q}_y(\pi)$$
+          $$\mathbf{p}_{\text{tcp, hover}}^W = \mathbf{p}_T + \left(L_{\text{exp}} + h_{\text{hover}}\right)\hat{\mathbf{z}}_T$$
+        </div>
+        <p>
+          將插銷尖端 $\mathbf{p}_{\text{tip}}^W = \mathbf{p}_{\text{tcp}}^W + R_{\text{tcp}} [0, 0, L_{\text{exp}}]^T$ 與 TCP 位置投影至名義任務座標系 $\mathcal{F}_T$：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Task-Frame Projection &amp; Contact-Referenced Insertion Depth [Rev 1.1]</div>
+          $$\mathbf{p}_{\text{tip}}^T = R_T^T (\mathbf{p}_{\text{tip}}^W - \mathbf{p}_T) = \begin{bmatrix} u_{\text{tip}} \\ v_{\text{tip}} \\ w_{\text{tip}} \end{bmatrix}, \qquad w_{\text{ref0}} = \begin{cases} w_{\text{contact}} & \text{若已觸面記錄 } w_{\text{contact}} \\ 0 & \text{若直接進孔未觸面} \end{cases}$$
+          $$d_{\text{est}} = \max\!\left(0,\ w_{\text{ref0}} - w_{\text{tip}}\right)$$
+        </div>
+        <p>
+          <strong>處理軸向高度誤差 $\Delta w \in [-\Delta w_{\max}, +\Delta w_{\max}]$ 的兩個關鍵邊界保護</strong>：
+        </p>
+        <ul class="clean">
+          <li><strong><code>TOUCH_DOWN</code> 防提早誤入孔</strong>：直接進孔的深度門檻須設為 $w_{\text{tip}} &lt; -(\Delta w_{\max} + \delta_{\text{drop}})$（預設 $\Delta w_{\max} = 0$ 時退化回既有 $1.0\ \mathrm{mm}$），避免當 $\Delta w = -2\ \mathrm{mm}$（真實孔口較深）時在尚未觸面就誤跳進 <code>INSERT</code>。</li>
+          <li><strong><code>SEATED</code> 與底板保護餘量</strong>：軸向參考底限 <code>min_w_floor</code> 預留 $|\Delta w_{\max}|$ 餘量（$-H_{\text{hole}} - \Delta w_{\max} - 8\ \mathrm{mm}$）；若直接進孔（未觸面）而 $\Delta w &gt; 0$，<code>SEATED</code> 亦接受「深度 $\ge 0.96 H_{\text{hole}} - \Delta w_{\max}$ 且法向力持續達標且軸向速度停滯」作為坐底條件。</li>
+        </ul>
+        <p>
+          <strong>6-DoF 孔洞擾動模型（繞孔口 <code>mouth</code> 中心旋轉）</strong>：施加 $\boldsymbol{\delta} = (\Delta u, \Delta v, \Delta w, \Delta\alpha, \Delta\beta, \Delta\gamma)$ 時，由孔口反算 mocap 底座原點 $\mathbf{p}_{\text{socket, true}}^W$ 以消除 $H_{\text{socket}} \sin\theta$ 寄生平移：
+        </p>
+        <div class="math-box">
+          <div class="math-label">6-DoF Perturbation Around Nominal Mouth Center</div>
+          $$R_{\text{mouth, true}} = R_T \exp\!\left([\Delta\alpha, \Delta\beta, \Delta\gamma]_\times\right), \qquad \mathbf{p}_{\text{mouth, true}}^W = \mathbf{p}_T + R_T \begin{bmatrix} \Delta u \\ \Delta v \\ \Delta w \end{bmatrix}$$
+          $$\mathbf{p}_{\text{socket, true}}^W = \mathbf{p}_{\text{mouth, true}}^W - R_{\text{mouth, true}} \begin{bmatrix} 0 \\ 0 \\ H_{\text{socket}} \end{bmatrix}$$
+        </div>
+      </div>
+
+      <!-- 2.2 -->
+      <div class="card">
+        <span class="card-tag tag-green">2.2 6D 空間力旋量轉換、瞬時先轉後濾與 CoP 符號</span>
+        <h3>從 TCP 世界力旋量遷移至尖端任務座標系</h3>
+        <p>
+          設環境作用於工具的外力旋量為 $\mathbf{w}_{\text{tcp}}^W = [\mathbf{f}^W;\ \boldsymbol{\tau}_{\text{tcp}}^W] \in \mathbb{R}^6$，當前瞬時力臂 $\mathbf{r}^W(t) = \mathbf{p}_{\text{tip}}^W(t) - \mathbf{p}_{\text{tcp}}^W(t) = R_{\text{tcp}}(t)[0, 0, L_{\text{exp}}]^T$。<strong>[Rev 1.1] 每步必須先以瞬時姿態完成尖端遷移與 $\mathcal{F}_T$ 投影，最後再對 $\mathbf{w}_{\text{tip}}^T$ 執行 LPF</strong>，防止大角度旋轉時濾波延遲混入舊姿態力臂：
+        </p>
+        <div class="math-box">
+          <div class="math-label">Instantaneous Wrench Transport → Task Projection → LPF</div>
+          $$\mathbf{w}_{\text{tip, raw}}^W(t) = \begin{bmatrix} I_3 & 0 \\ -[\mathbf{r}^W(t)]_\times & I_3 \end{bmatrix} \mathbf{w}_{\text{tcp, raw}}^W(t) = \begin{bmatrix} \mathbf{f}^W(t) \\ \boldsymbol{\tau}_{\text{tcp}}^W(t) - \mathbf{r}^W(t) \times \mathbf{f}^W(t) \end{bmatrix}$$
+          $$\mathbf{w}_{\text{tip, raw}}^T(t) = \begin{bmatrix} R_T^T & 0 \\ 0 & R_T^T \end{bmatrix} \mathbf{w}_{\text{tip, raw}}^W(t), \qquad \mathbf{w}_{\text{tip}}^T(t) = \alpha \mathbf{w}_{\text{tip, raw}}^T(t) + (1-\alpha)\mathbf{w}_{\text{tip}}^T(t-\Delta t)$$
+        </div>
+        <p>
+          當接觸點位於插銷端面相對尖端中心 $\boldsymbol{\rho}_c^T = [\rho_u, \rho_v, 0]^T$ 且承受法向支撐力 $f_n &gt; 0$ 時：
+        </p>
+        <div class="math-box">
+          <div class="math-label">Contact Center of Pressure vs. Hole-Seeking Overhang Direction</div>
+          $$\boldsymbol{\tau}_{\text{tip}}^T = \boldsymbol{\rho}_c^T \times \begin{bmatrix} 0 \\ 0 \\ f_n \end{bmatrix} = \begin{bmatrix} \rho_v f_n \\ -\rho_u f_n \\ 0 \end{bmatrix} \quad\Longrightarrow\quad \boldsymbol{\rho}_{\text{CoP}}^T = \frac{1}{f_n}\begin{bmatrix} -\tau_v \\ +\tau_u \end{bmatrix}, \qquad \mathbf{d}_{\text{hole}}^T = -\boldsymbol{\rho}_{\text{CoP}}^T = \frac{1}{f_n}\begin{bmatrix} +\tau_v \\ -\tau_u \end{bmatrix}$$
+        </div>
+      </div>
+
+      <!-- 2.3 -->
+      <div class="card">
+        <span class="card-tag tag-amber">2.3 張量旋轉剛度、分尺度慣量正規化與平滑雙對角化阻尼 [Rev 1.1 關鍵修正]</span>
+        <h3>解決 6×6 模態混疊、特徵值交叉跳變與近奇異點阻尼爆衝</h3>
+        <p>
+          任務座標系 $\mathcal{F}_T$ 下之局部剛度 $K_T = \mathrm{blkdiag}(K_{p,T}, K_{r,T})$ 經相似變換轉為世界剛度張量：
+        </p>
+        <div class="math-box">
+          <div class="math-label">Task-Frame Rotated 6x6 Stiffness Tensor</div>
+          $$K_W = \mathcal{R}_T K_T \mathcal{R}_T^T = \begin{bmatrix} R_T K_{p,T} R_T^T & 0 \\ 0 & R_T K_{r,T} R_T^T \end{bmatrix}, \qquad \mathcal{R}_T = \mathrm{blkdiag}(R_T, R_T)$$
+        </div>
+        <p>
+          <strong>[Rev 1.1 實測修正 1：分尺度奇異點保護]</strong> 實測 Panda 之 $J_p M^{-1} J_p^T \sim 0.1\ \mathrm{kg}^{-1}$ 與 $J_r M^{-1} J_r^T \sim 10\ (\mathrm{kg\cdot m^2})^{-1}$ 相差兩個數量級，不可直接加均勻 $\lambda_\Lambda^2 I_6$。改以對角尺度矩陣 $S_m = \mathrm{diag}(s_p, s_p, s_p, s_r, s_r, s_r)$（例如 $s_p = 1/\sqrt{30},\ s_r = 1/\sqrt{3}$）正規化移動率矩陣 $\mathcal{M}^{-1} = J M^{-1} J^T$ 並對最小特徵值做平滑截斷，使等效慣量上限精確鎖在平動 $\le 30\ \mathrm{kg}$、旋轉 $\le 3\ \mathrm{kg\cdot m^2}$：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Scale-Normalized Operational Space Inertia Matrix (OSIM) [Rev 1.1]</div>
+          $$\widetilde{\mathcal{M}}^{-1}(q) = S_m^{-1} \left(J M^{-1} J^T\right) S_m^{-1} = V \Gamma V^T, \qquad \gamma_i^{\text{safe}} = \max(\gamma_i,\ 1.0)$$
+          $$\Lambda(q) = S_m^{-1} V \left(\Gamma^{\text{safe}}\right)^{-1} V^T S_m^{-1} \succ 0$$
+        </div>
+        <p>
+          <strong>[Rev 1.1 實測修正 2：純量阻尼比 $Z = \zeta I_6$ 消除模態錯配與跳變]</strong> 實測發現 Panda 6×6 $\Lambda(q)$ 的平動－旋轉非對角耦合極強（$\|\Lambda_{pr}\|_F \approx 1.93\text{–}2.24$），特徵向量 $U$ 混合了平動與旋轉，且 `eigh` 依頻率排序並非前 3 平動、後 3 旋轉。原 <code>unit_mass</code> 設 <code>zeta_rot=0.5</code> 僅是為了補救錯誤的 $I=1\ \mathrm{kg\cdot m^2}$ 假設；導入真實 $\Lambda(q)$ 後，<strong>直接使用統一純量 $\zeta \in [0.8, 1.0]$</strong> 即可讓所有 6 個模態同步達到精確臨界阻尼，且因 $\zeta I_6$ 與任何正交矩陣 $U$ 可交換，$D_W(q)$ 嚴格 $C^\infty$ 平滑、永不因特徵值交叉產生力矩尖峰：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Mode-Crossing-Free Double-Diagonalization Damping [Rev 1.1]</div>
+          $$\Lambda(q) = L L^T \ \text{(Cholesky)}, \qquad L^{-1} K_W L^{-T} = U \Sigma U^T$$
+          $$D_W(q) = 2\zeta \, L U \Sigma^{1/2} U^T L^T \quad\left(\text{若需差異阻尼，改採平滑位能加權 } \zeta_i = \zeta_p \frac{\mathbf{q}_{p,i}^T K_{p,W} \mathbf{q}_{p,i}}{\mathbf{q}_i^T K_W \mathbf{q}_i} + \zeta_r \frac{\mathbf{q}_{r,i}^T K_{r,W} \mathbf{q}_{r,i}}{\mathbf{q}_i^T K_W \mathbf{q}_i}\right)$$
+        </div>
+        <p>
+          <em>備註（MuJoCo 4.2.0 實測）：</em>關節質量反矩陣透過 <code>mujoco.mj_solveM(model, data, x, y)</code> 或修正後的 <code>mujoco.mj_fullM(model, data, M_full)</code> 計算（修正既有 <code>task_impedance.py:233</code> 的 <code>data.qM</code> 崩潰 Bug），單步完整 6×6 雙對角化耗時實測僅 <strong>$0.045\ \mathrm{ms}$</strong>（遠低於 500 Hz 的 $2.0\ \mathrm{ms}$ 週期）。另因 <code>gravcomp=1.0</code> 僅抵消重力不抵消科氏力（低速組裝下科氏力 $&lt; 0.02\ \mathrm{N\cdot m}$ 可忽略），且 <code>panda_nohand.xml</code> 關節自帶 <code>damping="1"</code>，啟用 <code>inertia_shaped</code> 時策略層應自動降低 <code>extra_vel_damping</code> 避免重複過阻尼。
+        </p>
+      </div>
+
+      <!-- 2.4 -->
+      <div class="card">
+        <span class="card-tag tag-violet">2.4 精確主動遠端順應中心（Exact Active RCC at Compliance Center $C$）[Rev 1.1 關鍵修正]</span>
+        <h3>放棄 $S^T K S$ 線性近似，直接於順應中心 $C$（插銷尖端）計算精確誤差與慣量</h3>
+        <p>
+          <strong>[Rev 1.1 修正]</strong> 若以 $S^T K_{\text{tip}} S \mathbf{e}_{\text{tcp}}$ 近似計算 Active RCC，在轉角 $\theta = 5^\circ\text{–}8^\circ$ 時會產生 $0.12\text{–}0.31\ \mathrm{N}$ 的二階軸向寄生力、破壞 TCP 端 <code>leash_pos</code> 相消，且與 `v_des`/`f_ff` 參考點錯位。改為直接在局部偏移 $\mathbf{o}_{\text{local}}$（例如插銷尖端 $[0, 0, L_{\text{exp}}]^T$）定義精確順應中心 $C$：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Exact Active RCC Law at Compliance Center C [Rev 1.1]</div>
+          $$\mathbf{p}_c^W = \mathbf{p}_{\text{tcp}}^W + R_{\text{tcp}} \mathbf{o}_{\text{local}}, \qquad \mathbf{p}_{c,\text{ref}}^W = \mathbf{p}_{\text{tcp, ref}}^W + R_{\text{tcp, ref}} \mathbf{o}_{\text{local}}$$
+          $$S_{\text{tcp}\to c} = \begin{bmatrix} I_3 & -[R_{\text{tcp}}\mathbf{o}_{\text{local}}]_\times \\ 0 & I_3 \end{bmatrix}, \qquad J_c = S_{\text{tcp}\to c} J_{\text{tcp}}, \qquad \mathbf{v}_{c,\text{des}}^W = S_{\text{tcp}\to c}\mathbf{v}_{\text{tcp, des}}^W$$
+          $$\mathbf{e}_{p,c}^T = \mathrm{clip}\!\left(R_T^T(\mathbf{p}_{c,\text{ref}}^W - \mathbf{p}_c^W)\right), \qquad \mathbf{e}_{r,c}^T = \mathrm{clip}\!\left(R_T^T \log(R_{\text{tcp, ref}} R_{\text{tcp}}^T)^\vee\right)$$
+          $$\boldsymbol{\tau}_{\text{ctrl}} = J_c^T \left[K_W \begin{bmatrix} R_T \mathbf{e}_{p,c}^T \\ R_T \mathbf{e}_{r,c}^T \end{bmatrix} + D_c^W(q) (\mathbf{v}_{c,\text{des}}^W - J_c \dot{\mathbf{q}})\right] + J_{\text{tcp}}^T \mathbf{f}_{\text{ff, tcp}}^W + N_c^T M \mathbf{u}_{\text{null}}$$
+        </div>
+        <p>
+          同時於上層 Policy（兼容無剛度介面之 Position Diff-IK 模式）採用精確 <strong>Tip-Pivot</strong> 運動學反算：
+          $\mathbf{p}_{\text{tcp, ref}}^W = \mathbf{p}_{\text{tip, ref}}^W - R_{\text{tcp, ref}}[0, 0, L_{\text{exp}}]^T$，確保兩種致動模式皆實現零二階誤差之尖端原地旋轉。
+        </p>
+      </div>
+
+      <!-- 2.5 -->
+      <div class="card">
+        <span class="card-tag tag-rose">2.5 Swing × Twist 6D 旋轉導納、Yaw 對齊、SEATED 鎖持與 Tilt-and-Align [Rev 1.1 修正]</span>
+        <h3>消除大角度非交換耦合、彎矩對 Yaw 洩漏與對齊死鎖</h3>
+        <p>
+          <strong>[Rev 1.1 修正]</strong> 將旋轉偏移明確拆為 <strong>Swing（傾角）× Twist（繞插銷自身軸 Yaw）</strong>，且 Yaw 導納改吃<strong>插銷自身軸向扭力矩 $\tau_{\text{axial}} = \hat{\mathbf{z}}_{\text{tip}}\cdot\boldsymbol{\tau}_{\text{tip}}^W$</strong>，防止 $3^\circ$ 傾斜時 $0.1\ \mathrm{N\cdot m}$ 彎矩洩漏 $5.2\ \mathrm{mN\cdot m}$ 到 Yaw 軸：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Swing × Twist 6D Admittance &amp; Peg-Axis Yaw Torque [Rev 1.1]</div>
+          $$\dot{\theta}_u = k_{\text{rot}}\,\mathrm{dz}(\tau_u, \delta_\tau) - \lambda_{\text{leak}}\theta_u, \qquad \dot{\theta}_v = k_{\text{rot}}\,\mathrm{dz}(\tau_v, \delta_\tau) - \lambda_{\text{leak}}\theta_v$$
+          $$\tau_{\text{axial}} = \hat{\mathbf{z}}_{\text{tip}}\cdot \boldsymbol{\tau}_{\text{tip}}^W, \qquad \dot{\theta}_n = k_{\text{yaw}}\,\mathrm{dz}(\tau_{\text{axial}}, \delta_{\tau_n})$$
+          $$R_{\text{tip, ref}} = R_T \exp\!\left([\theta_u, \theta_v, 0]_\times\right) R_z(\theta_n + \Delta\gamma_{\text{dither}}), \qquad R_{\text{tcp, ref}} = R_{\text{tip, ref}} R_y(\pi)$$
+        </div>
+        <ul class="clean">
+          <li><strong>[Rev 1.1 關鍵修正] <code>SEATED</code> 階段必須鎖持對齊後的 <code>quat_cmd</code></strong>：現有 <code>docking_common.py:513,596</code> 與 <code>admittance_docking.py:217,481</code> 進入 <code>SEATED</code> 會將傾角歸零並切回 <code>_q_target</code>，在有 $3^\circ$ 傾角或 $15^\circ$ Yaw 偏差時會猛撞孔壁。Phase 5.3 改為在 <code>INSERT</code> 與 <code>SEATED</code> 皆保持已收斂的 <code>_rot_offset_T</code>。</li>
+          <li><strong>[Rev 1.1 關鍵修正] <code>rect_yaw_15deg</code> 防死鎖與必要 Torsional Dither</strong>：矩形插銷旋轉 $15^\circ$ 居中觸倒角時呈對稱兩點接觸（CoP $\approx 0$），且 $\mu=0.75$ 下靜態 $45^\circ$ 倒角淨導引分力僅 $\frac{1-\mu}{1+\mu}f_n \approx 0.143 f_n$。因此：(a) <code>ADMITTANCE_ALIGN</code> 必須將 $|\tau_{\text{axial}}| > \delta_{\tau_n}$ 視為有效接觸訊號，抑制 <code>_in_outer_fallback</code> 把已居中的插銷拖離孔口；(b) 對 <code>symmetry &gt; 0</code> 工件在接觸對齊階段啟用低幅正弦扭動（Torsional Dither，$A_\gamma \approx 2^\circ\text{–}3^\circ,\ f \approx 1.0\ \mathrm{Hz}$）破除靜摩擦，偵測進孔深度超過 $2\ \mathrm{mm}$ 後平順關閉並鎖定 $\theta_n$。</li>
+          <li><strong>Wedging / Jamming 退刀解卡</strong>：於 <code>INSERT</code> 中，若 $|\dot{d}| &lt; v_{\text{stall}}$、$f_n &gt; F_{\text{jam}}$ 且 $\frac{\|\boldsymbol{\tau}_{uv}\|/r_{\text{peg}}}{f_n} &gt; \eta_{\text{wedge}}$ 持續 $T_{\text{jam}}$ 秒，進入 <code>RETRACT_RECOVER</code> 沿 $+\hat{\mathbf{z}}_T$ 微退 $1.5\text{–}2.5\ \mathrm{mm}$、鬆弛彎矩並重新下推（單回合上限 3 次）。</li>
+          <li><strong>Baseline 3（<code>TiltAndAlignPolicy</code>）前緣維持接觸細節</strong>：預傾 $4^\circ\text{–}6^\circ$ 鉤入無倒角銳邊時，最低接觸點在插銷前緣（距軸心 $r_{\text{peg}} = 4\ \mathrm{mm}$）。<code>UN_TILT_ALIGN</code> 回正時須同時施加朝向鉤入側的微小側向貼壁力（避免繞 <code>tip</code> 中心拉直時前緣上抬脫鉤），並設超時換向機制應對初始預傾方向與偏心反向的情況。</li>
+        </ul>
+      </div>
+
+      <!-- 2.6 -->
+      <div class="card">
+        <span class="card-tag tag-slate">2.6 法蘭本體偏壓遷移與精確 10 參數重力殘差模型 [Rev 1.1 關鍵修正]</span>
+        <h3>修正質心誤差歸零與法蘭力偏壓遷移遺漏</h3>
+        <p>
+          實測確認即便 MuJoCo 設 <code>gravcomp=1.0</code>，法蘭 <code>&lt;force&gt;/&lt;torque&gt;</code> 感測器仍完整量測工具子樹重力內力（<code>adapter+peg = 0.070 kg → 0.6867 N</code>）。<strong>[Rev 1.1 修正]</strong> 當真實感測器於<strong>法蘭本體 $\mathcal{F}_F$</strong> 存在零點偏壓 $(\mathbf{b}_f^F, \mathbf{b}_\tau^F)$、且工具重力補償存在質量誤差 $\Delta m = m_{\text{true}} - m_{\text{est}}$ 與質心誤差 $\Delta \mathbf{c}^F = \mathbf{c}_{\text{true}}^F - \mathbf{c}_{\text{est}}^F$ 時，遷移至 TCP 世界座標之精確殘差為：
+        </p>
+        <div class="math-box revised">
+          <div class="math-label">Exact Flange-Bias Transport &amp; Linear 10-Parameter Gravity Residual [Rev 1.1]</div>
+          $$\mathbf{f}_{\text{err}}^W(R_F) = -R_F \mathbf{b}_f^F + \Delta m \, \mathbf{g}^W$$
+          $$\boldsymbol{\tau}_{\text{err, tcp}}^W(R_F) = -R_F \underbrace{\left(\mathbf{b}_\tau^F - \mathbf{p}_{F\to\text{tcp}}^F \times \mathbf{b}_f^F\right)}_{\tilde{\mathbf{b}}_\tau^F \in \mathbb{R}^3} + \left[R_F \underbrace{\left(\Delta m(\mathbf{c}_{\text{true}}^F - \mathbf{p}_{F\to\text{tcp}}^F) + m_{\text{est}}\Delta\mathbf{c}^F\right)}_{\boldsymbol{\mu}^F \in \mathbb{R}^3}\right] \times \mathbf{g}^W$$
+        </div>
+        <p>
+          此公式修正了初版中「$\Delta m=0,\ \Delta\mathbf{c}^F\neq 0$ 時誤差錯誤歸零」以及「漏算 $L_{\text{tcp}}=0.1034\ \mathrm{m}$ 造成之法蘭力偏壓交叉力矩（$0.25\ \mathrm{N}\Rightarrow 25.85\ \mathrm{mN\cdot m}$）」兩大問題。上式對 10 維未知參數向量 $\boldsymbol{\theta}_{\text{cal}} = [\mathbf{b}_f^F;\ \tilde{\mathbf{b}}_\tau^F;\ \Delta m;\ \boldsymbol{\mu}^F] \in \mathbb{R}^{10}$ <strong>嚴格線性</strong>：
+        </p>
+        <ol class="numbered">
+          <li><strong>快速模式（<code>tare_mode="body_frame"</code>）</strong>：懸停單姿態紀錄 $\hat{\mathbf{b}}_f^F = -R_0^T \mathbf{f}_0^W,\ \hat{\tilde{\mathbf{b}}}_\tau^F = -R_0^T \boldsymbol{\tau}_0^W$，後續隨每步 $R_F(t)$ 旋轉扣除（零額外時間，完全消除純感測器本體偏壓漂移）。</li>
+          <li><strong>完整辨識模式（<code>tare_mode="multi_pose_lsq"</code>）</strong>：在安全懸停高度（建議 $h_{\text{hover}} \ge 25\ \mathrm{mm}$）執行 3 組彼此相對非重力軸傾角 $\ge 15^\circ\text{–}20^\circ$ 之自由空間微擺採樣，以 $18\times 10$ 線性最小二乘法一次解出完整 $\hat{\boldsymbol{\theta}}_{\text{cal}}$，徹底消除水平旋轉時 $\pm 50\ \mathrm{g}$ 負載重力殘差。註：負載標定誤差僅作用於腕部 <code>wrench_ft</code> 通道，不影響由 <code>qfrc_constraint</code> 計算的 <code>wrench_jac</code>。</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ==================== Section 3 ==================== -->
+    <section id="architecture">
+      <div class="section-header">
+        <span class="section-num">03</span>
+        <h2>系統架構演進（Phase 4 → Phase 5 訊號流與共用幾何層）</h2>
+      </div>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1080 475" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 5 SE(3) 空間裝配系統架構圖">
+          <defs>
+            <marker id="p5-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#1d4ed8"/></marker>
+            <marker id="p5-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#15803d"/></marker>
+            <marker id="p5-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#b45309"/></marker>
+          </defs>
+
+          <!-- Phase 5.3 Upper Policy -->
+          <rect x="20" y="20" width="445" height="216" rx="6" fill="#f0fdf4" stroke="#bbf7d0" stroke-width="1.4"/>
+          <text x="36" y="42" class="svg-mono" font-size="11.5" font-weight="700" fill="#15803d">PHASE 5.3 · COORDINATE-FREE POLICIES (50 Hz)</text>
+          <rect x="36" y="54" width="413" height="72" rx="5" fill="#ffffff" stroke="#15803d" stroke-width="1.4"/>
+          <text x="50" y="75" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">controllers/task_frame.py（純函式幾何層，與 Phase 6 RL 共用）</text>
+          <text x="50" y="95" class="svg-mono" font-size="10.2" fill="#475569">• 瞬時尖端力旋量遷移 → F_T 投影 → LPF（含 10 參數重力/偏壓補償）</text>
+          <text x="50" y="113" class="svg-mono" font-size="10.2" fill="#475569">• Swing×Twist 姿態組合 + Tip-Pivot 運動學反算</text>
+
+          <rect x="36" y="136" width="413" height="86" rx="5" fill="#ffffff" stroke="#16a34a" stroke-width="1.4"/>
+          <text x="50" y="157" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">6D Blind Policies（全於 F_T 運作，SEATED 鎖持對齊姿態）</text>
+          <text x="50" y="176" class="svg-mono" font-size="10.2" fill="#475569">• SpiralSearch (切平面 uv 螺旋 + w_contact 相對深度導納)</text>
+          <text x="50" y="193" class="svg-mono" font-size="10.2" fill="#475569">• AdmittanceDocking (6D CoP + Tilt/τ_axial Yaw + Dither + 退刀解卡)</text>
+          <text x="50" y="210" class="svg-mono" font-size="10.2" fill="#15803d" font-weight="600">• TiltAndAlignPolicy (Baseline 3: 預傾鉤入 + 前緣貼壁回正)</text>
+
+          <!-- Phase 5.2 Lower Control -->
+          <rect x="540" y="20" width="520" height="216" rx="6" fill="#fffbeb" stroke="#fde68a" stroke-width="1.4"/>
+          <text x="556" y="42" class="svg-mono" font-size="11.5" font-weight="700" fill="#b45309">PHASE 5.2 · SE(3) CONTROLLERS (500 Hz · MuJoCo 4.2)</text>
+
+          <rect x="556" y="54" width="244" height="168" rx="5" fill="#ffffff" stroke="#d97706" stroke-width="1.4"/>
+          <text x="568" y="75" class="svg-mono" font-size="11.5" font-weight="700" fill="#92400e">TaskSpaceImpedance (Torque)</text>
+          <text x="568" y="95" class="svg-mono" font-size="10" fill="#475569">• 修正 mj_fullM / mj_solveM API</text>
+          <text x="568" y="113" class="svg-mono" font-size="10" fill="#475569">• K_W = R_T K_T R_T^T 張量剛度</text>
+          <text x="568" y="131" class="svg-mono" font-size="10" fill="#475569">• 分尺度 Λ(q) + 純量 ζ 雙對角阻尼</text>
+          <text x="568" y="149" class="svg-mono" font-size="10" fill="#475569">• Exact Active RCC (於順應點 C)</text>
+          <text x="568" y="167" class="svg-mono" font-size="10" fill="#475569">• 任務軸 Swing-Twist lock_tilt</text>
+          <text x="568" y="185" class="svg-mono" font-size="10" fill="#475569">• 動態一致零空間 + 關節限位排斥</text>
+          <text x="568" y="208" class="svg-sans" font-size="10.2" fill="#b45309">實測單步耗時 ~0.045 ms</text>
+
+          <rect x="812" y="54" width="232" height="168" rx="5" fill="#ffffff" stroke="#94a3b8" stroke-width="1.4"/>
+          <text x="824" y="75" class="svg-mono" font-size="11.5" font-weight="700" fill="#1e40af">DiffIKController (Position)</text>
+          <text x="824" y="95" class="svg-mono" font-size="10" fill="#475569">• 任務座標系 lock_tilt / yaw</text>
+          <text x="824" y="113" class="svg-mono" font-size="10" fill="#475569">• 操作度自適應 DLS λ(σ_min)</text>
+          <text x="824" y="131" class="svg-mono" font-size="10" fill="#475569">• 關節限位排斥零空間 u_limit</text>
+          <text x="824" y="149" class="svg-mono" font-size="10" fill="#475569">• 配合上層 Tip-Pivot 6D 導納</text>
+          <text x="824" y="208" class="svg-sans" font-size="10.2" fill="#1e40af">位置伺服同樣相容水平／斜角</text>
+
+          <!-- Phase 5.1 Environment & Benchmark -->
+          <rect x="20" y="278" width="1040" height="178" rx="6" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.4"/>
+          <text x="36" y="300" class="svg-mono" font-size="11.5" font-weight="700" fill="#1d4ed8">PHASE 5.1 · 6-DoF ENVIRONMENT, REALISTIC SENSING &amp; BENCHMARK</text>
+
+          <rect x="36" y="312" width="330" height="128" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.3"/>
+          <text x="50" y="334" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">AssemblyScene &amp; Workpieces</text>
+          <text x="50" y="354" class="svg-mono" font-size="10" fill="#475569">• socket_origin_from_mouth() 明確語義</text>
+          <text x="50" y="372" class="svg-mono" font-size="10" fill="#475569">• IK 實測水平 (0.55,0,0.55) / 30° 孔口</text>
+          <text x="50" y="390" class="svg-mono" font-size="10" fill="#475569">• 獨立 worldbody 治具 + 地板 bit 2 碰撞</text>
+          <text x="50" y="408" class="svg-mono" font-size="10" fill="#475569">• 全路徑套用 cfg.initial_qpos</text>
+
+          <rect x="382" y="312" width="324" height="128" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.3"/>
+          <text x="396" y="334" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">AssemblyEnv &amp; SensorSuite</text>
+          <text x="396" y="354" class="svg-mono" font-size="10" fill="#475569">• 6-DoF 擾動繞 mouth (相容 3/6-tuple)</text>
+          <text x="396" y="372" class="svg-mono" font-size="10" fill="#475569">• tilt_error_rad + 姿態/Yaw 成功檢查</text>
+          <text x="396" y="390" class="svg-mono" font-size="10" fill="#475569">• 法蘭本體偏壓 + 質量/質心誤差 (ft)</text>
+          <text x="396" y="408" class="svg-mono" font-size="10" fill="#475569">• 嚴格合法接觸限定 peg↔socket</text>
+
+          <rect x="722" y="312" width="322" height="128" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.3"/>
+          <text x="736" y="334" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">6-DoF Benchmark &amp; Plotter</text>
+          <text x="736" y="354" class="svg-mono" font-size="10" fill="#475569">• 保留舊 ladder + 新增 6dof 預設組</text>
+          <text x="736" y="372" class="svg-mono" font-size="10" fill="#475569">• info.get() 安全讀取保護 StubEnv</text>
+          <text x="736" y="390" class="svg-mono" font-size="10" fill="#475569">• 切平面尖端 uv 與任務系 w_T 繪圖</text>
+          <text x="736" y="408" class="svg-mono" font-size="10" fill="#475569">• 自動化 IK 可達性與操作度預檢測試</text>
+
+          <!-- Arrows -->
+          <line x1="465" y1="128" x2="536" y2="128" stroke="#1d4ed8" stroke-width="2" marker-end="url(#p5-b)"/>
+          <text x="469" y="112" class="svg-mono" font-size="9.5" fill="#1d4ed8">ActionCommand</text>
+          <text x="469" y="124" class="svg-mono" font-size="9" fill="#64748b">+ task_quat / C</text>
+
+          <line x1="800" y1="236" x2="800" y2="274" stroke="#b45309" stroke-width="2" marker-end="url(#p5-a)"/>
+          <text x="808" y="261" class="svg-mono" font-size="9.5" fill="#b45309">500 Hz ctrl (τ / q_des)</text>
+
+          <line x1="240" y1="278" x2="240" y2="240" stroke="#15803d" stroke-width="2" marker-end="url(#p5-g)"/>
+          <text x="248" y="262" class="svg-mono" font-size="9.5" fill="#15803d">50 Hz Observation (含 nominal_hole_quat + 6D F/T)</text>
+        </svg>
+        <div class="diagram-caption">
+          圖 2：Phase 5（Rev 1.1）三小階段架構分工。抽出無狀態的 <code>src/controllers/task_frame.py</code> 供 Phase 5.3 策略、Phase 5.1 評測繪圖及未來 Phase 6 RL 共同複用。
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 4 ==================== -->
+    <section id="subphases">
+      <div class="section-header">
+        <span class="section-num">04</span>
+        <h2>Phase 5 分階段實作細部計畫（5.1 → 5.2 → 5.3）</h2>
+      </div>
+
+      <!-- ===== Phase 5.1 ===== -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge">PHASE 5.1</span>
+            <h3>全 6-DoF 空間裝配環境、真實感測誤差與基準評測升級</h3>
+          </div>
+          <span class="card-tag tag-blue" style="margin:0;">估計範圍：sim / envs / eval / tests</span>
+        </div>
+        <div class="subphase-body">
+          <p>
+            <strong>核心目標：</strong>讓模擬器能以<strong>實測可達且零穿模</strong>的姿態擺放任意 3D 孔座（垂直、水平、斜角），繞孔口施加 6-DoF 隨機擾動，忠實模擬法蘭本體偏壓與負載重力／質心標定誤差，並讓 <code>BenchmarkRunner</code> 與 <code>Plotter</code> 完整支援任務座標系 6D 指標。
+          </p>
+
+          <h4>1. 關鍵檔案修改與向後相容設計</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>檔案路徑</th>
+                  <th>修改項目</th>
+                  <th>設計細節與向後相容契約（含 Rev 1.1 補漏）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>src/sim/workpieces.py</code></td>
+                  <td><code>attach_socket_mocap()</code> 支援 <code>nominal_quat</code> 與獨立支架</td>
+                  <td>
+                    • 新增 <code>nominal_quat: tuple[float, float, float, float] = (1, 0, 0, 0)</code> 並套用於 <code>socket_body.quat</code>。<br>
+                    • 提供純函式 <code>socket_origin_from_mouth(mouth_pos, socket_quat, socket_height)</code> 消除底座原點與孔口位置歧義。<br>
+                    • 僅於垂直擺放且貼地時建立 <code>wp_socket_pedestal</code>；水平／斜角擺放另於 <code>worldbody</code> 建立靜態治具背板支架（與 <code>socket_body</code> 保持 $&gt; 10\ \mathrm{mm}$ 安全間隙避免擾動碰撞），碰撞位元設為 <code>(1, 3)</code> 使 <code>peg</code> 與手臂皆可偵測碰撞。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/sim/scene_builder.py</code></td>
+                  <td><code>AssemblySceneConfig</code> 擴充任意姿態、初始關節角與地板碰撞位元</td>
+                  <td>
+                    • <code>PandaSceneConfig</code> 新增 <code>initial_qpos: tuple[float, ...] | None = None</code>，同步更新 <code>_compile_and_init_panda()</code>、<code>BaseArmEnv.reset()</code> 與 <code>AssemblyEnv.reset()</code> 三處統一讀取（為 <code>None</code> 時回退 <code>HOME_QPOS</code>）。<br>
+                    • <code>AssemblySceneConfig</code> 新增 <code>nominal_socket_quat = (1, 0, 0, 0)</code>，並匯出經 7-DoF IK 實測驗證的常數組：<code>HORIZONTAL_MOUTH_POS / QUAT / HOME_QPOS</code> 與 <code>TILTED_30_MOUTH_POS / QUAT / HOME_QPOS</code>。<br>
+                    • 當 <code>disable_arm_collisions=False</code> 時，地板 <code>conaffinity</code> 設為 <code>3</code>（同時阻擋機器人 bit 1 與插銷 bit 2）。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/sim/sensors.py</code></td>
+                  <td>法蘭本體偏壓與負載質量／質心殘差模型</td>
+                  <td>
+                    <code>SensorNoiseConfig</code> 新增欄位（預設值維持 Phase 2–4 行為 100% 不變）：<br>
+                    • <code>bias_frame: Literal["world", "sensor"] = "world"</code>：<code>"sensor"</code> 模式將隨機偏壓 $(\mathbf{b}_f^F, \mathbf{b}_\tau^F)$ 加於 <code>_read_world_ft_wrench()</code> 法蘭原始讀數端，自然經 $R_{\text{site}}$ 旋轉並遷移至 TCP（含 $\mathbf{p}_{F\to\text{tcp}}^F\times\mathbf{b}_f^F$ 交叉項）。<br>
+                    • <code>payload_mass_error_range: float = 0.0</code> [kg] 與 <code>payload_com_error_range: float = 0.0</code> [m]：於重力扣除步驟使用估計質量／質心 $(m_{\text{est}}, \mathbf{c}_{\text{est}}^F)$ 產生符合式 (2.6) 的真實殘差（僅作用於 <code>wrench_ft</code>，不汙染 <code>wrench_jac</code>）。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/envs/assembly_env.py</code></td>
+                  <td>6-DoF 擾動、傾角誤差、嚴格合法碰撞監測</td>
+                  <td>
+                    • <code>__init__</code> 新增 <code>offset_z_range=0.0</code>、<code>offset_tilt_range=0.0</code>、<code>success_tilt_tol_rad=math.radians(3.0)</code>、<code>success_yaw_tol_rad=None</code>。<br>
+                    • <code>reset(offset=...)</code> 同時相容 3-tuple <code>(dx, dy, dyaw)</code> 與 6-tuple <code>(du, dv, dw, droll, dpitch, dyaw)</code>，繞名義 <code>mouth</code> 中心計算 <code>mocap_pos</code> / <code>mocap_quat</code>；在 <code>controller.reset()</code> 之前設定 <code>initial_qpos</code> 讓零空間姿態正確鎖定。<br>
+                    • <code>get_info()</code> 新增 <code>tilt_error_rad</code>、<code>socket_offset_6d</code>、<code>illegal_collision_count</code>（嚴格限定僅 <code>{peg} ↔ {socket, socket_plate}</code> 為合法接觸，將 <code>adapter ↔ socket</code> 與手臂撞地／撞治具計為非法碰撞）、<code>min_manipulability</code>。<br>
+                    • <code>is_inserted</code> 升級：深度達標 $\land$ 側向誤差達標 $\land$ <code>tilt_error_rad &lt;= success_tilt_tol_rad</code> $\land$（若設定 <code>success_yaw_tol_rad</code> 或 <code>symmetry &gt; 0</code>）<code>yaw_error_rad &lt;= yaw_tol</code>。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/eval/metrics.py</code><br><code>src/eval/runner.py</code><br><code>src/eval/plotter.py</code></td>
+                  <td>6D 指標、<code>info.get()</code> 相容保護與任務系繪圖</td>
+                  <td>
+                    • <code>EpisodeRecord</code> 新增帶預設值之欄位：<code>offset_dz_mm=0.0</code>, <code>offset_droll_deg=0.0</code>, <code>offset_dpitch_deg=0.0</code>, <code>final_tilt_err_deg=0.0</code>, <code>illegal_collisions=0</code>。<br>
+                    • <code>ScenarioConfig</code> 新增可選欄位 <code>nominal_socket_pos / quat</code>、<code>initial_qpos</code>、<code>disable_arm_collisions</code>、<code>offset_z_range</code>、<code>offset_tilt_range</code> 並透傳至場景與環境。<br>
+                    • <strong>相容保護 [Rev 1.1]</strong>：<code>runner.py</code> 讀取所有 Phase 5 新增 <code>info</code> 鍵一律使用 <code>info.get(..., 0.0 / 0)</code>（保護 <code>test_phase4.py</code> 之 <code>_StubEnv</code>）；<code>generate_offsets()</code> 在 <code>offset_z_range == 0 and offset_tilt_range == 0</code> 時仍回傳 3-tuple（保護 <code>test_phase4.py:211</code>），所有解包點同時支援 3/6-tuple。<br>
+                    • <code>EpisodeTrace</code> 新增 <code>nominal_hole_quat</code> 與 <code>wrench_task</code>，<code>xy_rel_mm</code> 改記錄任務切平面尖端座標 $(u_{\text{tip}}, v_{\text{tip}})$；<code>plot_6d_ft_trace()</code> 自動繪製 $(f_u, f_v, f_n)$ 與 $(\tau_u, \tau_v, \tau_n)$，副標題標註 6D 偏移。<br>
+                    • 保留 <code>make_difficulty_ladder()</code> 7 場景不變，新增 <code>make_6dof_ladder()</code> 與 CLI <code>--scenarios 6dof</code> / <code>all</code>。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4>2. MuJoCo 4.2.0 實測驗證之水平／傾斜工作點（[Rev 1.1 修正]）</h4>
+          <pre><span class="c"># 經 200+ 多起點 7-DoF IK 掃描驗證（含 ±5 mm uv, ±3° tilt, ±15° yaw 全極端插底位姿 + 碰撞檢查）</span>
+<span class="k">HORIZONTAL_MOUTH_POS</span>   = (<span class="s">0.55</span>, <span class="s">0.0</span>, <span class="s">0.55</span>)          <span class="c"># 孔口離地 55 cm，socket_base = (0.61, 0.0, 0.55)</span>
+<span class="k">HORIZONTAL_SOCKET_QUAT</span> = rotvec_to_quat([<span class="s">0</span>, -pi/<span class="s">2</span>, <span class="s">0</span>])  <span class="c"># +z_T = [-1, 0, 0]；全極端位姿 σ_min≥0.191, 關節餘量≥17.5°</span>
+<span class="k">HORIZONTAL_HOME_QPOS</span>   = (<span class="s">1.92</span>, <span class="s">1.28</span>, <span class="s">-2.15</span>, <span class="s">-2.53</span>, <span class="s">2.44</span>, <span class="s">2.41</span>, <span class="s">-0.70</span>)  <span class="c"># 實測預對準懸停、零碰撞起姿</span>
+
+<span class="k">TILTED_30_MOUTH_POS</span>    = (<span class="s">0.50</span>, <span class="s">0.0</span>, <span class="s">0.30</span>)          <span class="c"># 孔口離地 30 cm，socket_base = (0.53, 0.0, 0.248)</span>
+<span class="k">TILTED_30_SOCKET_QUAT</span>  = rotvec_to_quat([<span class="s">0</span>, -pi/<span class="s">6</span>, <span class="s">0</span>])  <span class="c"># 孔軸傾斜 30° 面向機器人；σ_min≥0.14</span></pre>
+
+          <h4>3. Phase 5.1 驗收標準</h4>
+          <ul class="clean">
+            <li>既有 <code>tests/test_phase1.py</code>～<code>test_phase4.py</code> 100% 零修改通過。</li>
+            <li>新增 <code>tests/test_phase5_1_env.py</code>：
+              (1) 參數化預檢測試驗證 <code>make_6dof_ladder()</code> 每個場景於 6-DoF 極端角點皆 IK 可達、$\sigma_{\min}(J) &gt; 0.08$、關節餘量 $&gt; 10^\circ$ 且初始零碰撞；
+              (2) 水平與 $30^\circ$ 傾斜零偏移直線推進皆達 <code>is_inserted == True</code> 且任務系 $f_n &gt; 2\ \mathrm{N}$、<code>wrench_ft</code> 與 <code>wrench_jac</code> 一致；
+              (3) 繞 <code>mouth</code> 傾角擾動不產生寄生孔口平移（$&lt; 10^{-6}\ \mathrm{m}$）；
+              (4) 驗證 <code>bias_frame="sensor"</code> 與 <code>payload_com_error_range</code> 精確吻合式 (2.6)。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ===== Phase 5.2 ===== -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge b52">PHASE 5.2</span>
+            <h3>真 $\mathrm{SE}(3)$ 任務空間阻抗控制、平滑雙對角阻尼與 Exact Active RCC</h3>
+          </div>
+          <span class="card-tag tag-amber" style="margin:0;">估計範圍：controllers/</span>
+        </div>
+        <div class="subphase-body">
+          <p>
+            <strong>核心目標：</strong>修復既有 <code>task_impedance.py:233</code> 在 MuJoCo 4.2.0 下的 <code>data.qM</code> 崩潰 Bug，並使底層 500 Hz 控制器在任意 3D 方向與水平伸展下，具備旋轉張量剛度、無模態跳變之慣量解耦臨界阻尼、精確順應中心 $C$（Active RCC）以及遠離奇異點／關節限位的零空間控制。
+          </p>
+
+          <h4>1. 關鍵檔案修改與介面設計</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>檔案路徑</th>
+                  <th>修改項目</th>
+                  <th>設計細節與數學對應（含 Rev 1.1 修正）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>src/controllers/math_utils.py</code><br><code>src/controllers/task_frame.py</code> <em>(新增)</em></td>
+                  <td>$\mathrm{SE}(3)$ 工具與共用任務座標系模組</td>
+                  <td>
+                    • <code>math_utils.py</code>：新增 <code>quat_to_mat</code>、<code>mat_to_quat</code>、<code>skew</code>、<code>swing_twist_axis(q, axis_unit)</code>（附 $180^\circ$ swing 奇異點保護）。<br>
+                    • <code>task_frame.py</code>（無狀態純函式類別 <code>TaskFrame</code>）：封裝 $T_{WT}$ 投影、<code>target_tcp_quat()</code>、<code>wrench_to_tip_task()</code>、<code>tip_pivot_tcp_pos()</code>、<code>compose_swing_twist_quat()</code>，供 Phase 5.3 策略、Eval 與 Phase 6 RL 共用。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/controllers/base.py</code></td>
+                  <td>擴充 <code>ActionCommand</code> 座標系契約</td>
+                  <td>
+                    新增可選欄位（預設 <code>None</code> 保持完全相容）：<br>
+                    • <code>task_quat: np.ndarray | None = None</code>：定義 <code>stiffness</code>、<code>lock_tilt</code>、<code>lock_yaw</code> 與任務軸 leash 所依附之 $\mathcal{F}_T$；所有位姿／速度／力旋量向量維持世界座標系 $\mathcal{F}_W$ 契約（避免雙重座標歧義；若決定支援 Phase 6 任務系增量，可再加顯式 <code>action_frame="world"|"task"</code>）。<br>
+                    • <code>compliance_offset_local: np.ndarray | None = None</code>：TCP 局部座標下之順應中心偏移 $\mathbf{o}_{\text{local}}$（如 <code>[0, 0, L_exp]</code>）。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/controllers/task_impedance.py</code></td>
+                  <td>修 Bug + 張量剛度 + 平滑雙對角阻尼 + Exact Active RCC</td>
+                  <td>
+                    • <strong>[Blocker Fix]</strong> 修正 line 233：改用 <code>mujoco.mj_fullM(model, data, M_full)</code> 與 <code>mujoco.mj_solveM</code>（MuJoCo 4.2.0 相容，並補上 <code>nullspace="dynamic"</code> 測試）。<br>
+                    • <code>TaskImpedanceConfig</code> 新增：<br>
+                      – <code>damping_mode: Literal["unit_mass", "inertia_shaped"] = "unit_mass"</code>：<code>inertia_shaped</code> 採式 (2.3) 分尺度特徵值夾限 $\Lambda(q)$ + 純量 $\zeta$ 雙對角化 $D_W(q)$（無模態混疊跳變、無奇異點阻尼爆衝）。<br>
+                      – <code>use_active_rcc: bool = False</code>：依式 (2.4) 直接於順應中心 $\mathbf{p}_c^W$ 計算精確誤差、$J_c$、$\Lambda_c$ 與 $D_c^W$，TCP 前饋力仍透過 $J_{\text{tcp}}^T\mathbf{f}_{\text{ff,tcp}}^W$ 施加。<br>
+                      – <code>joint_limit_avoidance_kp: float = 0.0</code>：零空間平滑關節限位排斥梯度。<br>
+                    • 修正 <code>lock_tilt</code> / <code>lock_yaw</code>：若 <code>cmd.task_quat</code> 非空，以任務軸 $\hat{\mathbf{z}}_T$ 執行 <code>swing_twist_axis</code> 並以 $\mathbf{q}_T \otimes \mathbf{q}_y(\pi)$ 為基準。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/controllers/diff_ik.py</code></td>
+                  <td>自適應 DLS 奇異阻尼、任務軸鎖定與限位零空間</td>
+                  <td>
+                    • 操作度自適應阻尼 $\lambda(\sigma_{\min}) = \lambda_0 + \lambda_{\max}\max(0, 1 - \sigma_{\min}/\sigma_0)^2$，防止水平伸展逼近奇異點時關節速度爆衝。<br>
+                    • <code>lock_tilt</code> / <code>lock_yaw</code> 支援 <code>cmd.task_quat</code>；零空間新增可選關節限位排斥項。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4>2. Phase 5.2 驗收標準</h4>
+          <ul class="clean">
+            <li><strong>旋轉不變性測試（<code>tests/test_phase5_2_ctrl.py</code>）</strong>：隨機 $R_T \in \mathrm{SO}(3)$ 搭 $K_T = \mathrm{diag}(200, 200, 1000, 30, 30, 50)$，純軸向位移誤差產生之世界力嚴格平行 $\hat{\mathbf{z}}_T$（寄生側向力 $&lt; 10^{-9}\ \mathrm{N}$）。</li>
+            <li><strong>平滑雙對角化阻尼 &amp; MuJoCo 4.2 測試</strong>：驗證 <code>nullspace="dynamic"</code> 與 <code>damping_mode="inertia_shaped"</code> 於 <code>HOME_QPOS</code> 與 <code>HORIZONTAL_HOME_QPOS</code> 皆無異常、連續姿態掃描無力矩跳變（模態交叉連續性檢驗）、階躍響應超調 $&lt; 5\%$，單步運算 $&lt; 0.2\ \mathrm{ms}$。</li>
+            <li><strong>Exact Active RCC 測試</strong>：在 $\theta = 8^\circ$ 繞尖端大角度旋轉下，確認無二階寄生軸向力（$&lt; 10^{-6}\ \mathrm{N}$），且尖端純側向擾動不產生寄生轉矩。</li>
+            <li><strong>水平 3D 軌跡追蹤</strong>：含水平平移與 3D 旋轉之多點軌跡在雙控制器下皆達穩態誤差 $&lt; 1\ \mathrm{mm},\ &lt; 1^\circ$。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ===== Phase 5.3 ===== -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge b53">PHASE 5.3</span>
+            <h3>Coordinate-Free 任務座標系 6D 策略重構與 Baseline 3（Tilt-and-Align）</h3>
+          </div>
+          <span class="card-tag tag-green" style="margin:0;">估計範圍：policies/ + scripts/</span>
+        </div>
+        <div class="subphase-body">
+          <p>
+            <strong>核心目標：</strong>透過 <code>TaskFrame</code> 徹底拔除上層策略所有世界 Z/XY 硬編碼（包含隱藏的 <code>obs.tcp_vel[:2]</code>、<code>obs.tcp_pos[:2]</code>），升級 6D Swing×Twist 順應與 $\tau_{\text{axial}}$ Yaw 導納，修復 <code>SEATED</code> 姿態回彈與矩形對齊死鎖，並實作專攻無倒角的 <code>TiltAndAlignPolicy</code>。
+          </p>
+
+          <h4>1. 關鍵檔案修改與新模組設計</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>檔案路徑</th>
+                  <th>修改／新增項目</th>
+                  <th>核心演算法細節（含 Rev 1.1 修正）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>src/policies/docking_common.py</code></td>
+                  <td>重構 <code>ForceDockingBase</code> 全於 $\mathcal{F}_T$ 運作（含舊測試相容層）</td>
+                  <td>
+                    • <code>reset(obs)</code> 以 <code>obs.nominal_hole_pos/quat</code> 建立 <code>TaskFrame</code>，計算目標姿態 $\mathbf{q}_T\otimes\mathbf{q}_y(\pi)$ 與懸停點。<br>
+                    • <strong>[Rev 1.1 測試相容]</strong> 保留 <code>_pos_ref</code>（作為世界座標 TCP 參考點 property 同步讀寫 <code>_tip_ref_T</code>）與 <code>_on_enter_insert(obs, tip_w, mouth_w)</code> 相容包裝（接受舊關鍵字 <code>tip_z / mouth_z</code>），確保 <code>tests/test_phase3.py:330-332</code> 零修改通過。<br>
+                    • <strong>先轉後濾 + 線上偏壓/重力校正</strong>：每步以瞬時姿態轉換 $\mathbf{w}_{\text{tip}}^T$ 後再 LPF；支援 <code>tare_mode: Literal["world_static", "body_frame", "multi_pose_lsq"]</code>。<br>
+                    • <strong><code>SEATED</code> 鎖持姿態 + <code>extra_vel_damping</code> 協調</strong>：<code>SEATED</code> 維持當前對齊姿態 <code>quat_cmd</code> 不歸零；當控制器開啟 <code>inertia_shaped</code>（或 <code>use_active_rcc</code>）時，自動將前饋黏滯阻尼移至尖端並依需求縮放避免重複過阻尼。<br>
+                    • <strong>$\Delta w$ 深度相容與 Wedging 退刀</strong>：以 <code>w_contact</code> 為相對深度零點；<code>TOUCH_DOWN</code> 容忍 <code>expected_axial_uncertainty</code>；於 <code>INSERT</code> 實作 <code>RETRACT_RECOVER</code> 子狀態（上限 3 次）。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/policies/spiral_search.py</code></td>
+                  <td>切平面 $(u, v)$ 螺旋與全局部化狀態</td>
+                  <td>
+                    • 全面消除 <code>obs.tcp_pos[:2]</code>、<code>_nominal_hole_pos[:2]</code> 等世界 XY 殘留，改以 <code>TaskFrame</code> 切平面 $(u, v)$ 與尖端切平面速度運作。<br>
+                    • 所有 <code>ActionCommand</code> 帶上 <code>task_quat=self._nominal_hole_quat</code>。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/policies/admittance_docking.py</code></td>
+                  <td>6D Swing×Twist 順應 + $\tau_{\text{axial}}$ Yaw + 防死鎖 Dither</td>
+                  <td>
+                    • 採用式 (2.5) 之 Swing×Twist 旋轉更新與 Tip-Pivot 輸出，<code>max_tilt_rad</code> 開放至 $0.14\ \mathrm{rad}\ (8^\circ)$，且進入 <code>INSERT</code> 與 <code>SEATED</code> 皆保留已收斂之姿態偏移。<br>
+                    • 依 <code>obs.tcp_vel</code> 轉至任務切平面 $(v_u, v_v)$ 取代舊 <code>obs.tcp_vel[:2]</code>。<br>
+                    • <strong>矩形防死鎖</strong>：將 $|\tau_{\text{axial}}| &gt; \delta_{\tau_n}$ 列為有效接觸（抑制外圈 fallback 螺旋），並對 <code>symmetry &gt; 0</code> 工件開啟低幅 Torsional Dither 破除 $\mu=0.75$ 靜摩擦。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/policies/tilt_align.py</code><br><em>（新增 Baseline 3）</em></td>
+                  <td><code>TiltAndAlignPolicy</code>（主動傾斜鉤入與前緣回正）</td>
+                  <td>
+                    狀態機：<code>APPROACH</code> → <code>PRE_TILT</code>（預傾 $4^\circ\text{–}6^\circ$）→ <code>TOUCH_DOWN</code> → <code>TILT_SEARCH</code>（切平面局部螺旋，支援超時切換預傾方向）→ <code>UN_TILT_ALIGN</code>（偵測鉤入深度與彎矩翻轉後，施加朝向鉤入側之微小貼壁力同時以尖端為樞軸拉直回正）→ <code>INSERT</code> → <code>SEATED</code>。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>scripts/run_phase5_6dof.py</code><br><code>scripts/run_benchmark.py</code></td>
+                  <td>6-DoF 展示腳本與基準註冊</td>
+                  <td>
+                    • 新增互動腳本 <code>run_phase5_6dof.py --pose {vertical,horizontal,tilted30} --viewer</code>。<br>
+                    • <code>DEFAULT_POLICIES</code> 註冊 <code>"tilt_align"</code>；<code>run_benchmark.py --scenarios 6dof</code> 產出完整 6D 報表與任務系 F/T 波形圖。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h4>2. Phase 5.3 驗收標準</h4>
+          <ul class="clean">
+            <li><strong>Phase 1–4 零退化</strong>：全部既有測試通過；垂直 <code>rod_standard</code> 維持 100% 成功率且 500 Hz 峰值力 $&lt; 15\ \mathrm{N}$。</li>
+            <li><strong>水平與斜角同參達標</strong>：同一個策略實例於 <code>horizontal_rod</code> 與 <code>tilted_30deg_rod</code> 達成 $\ge 90\%$ 成功率、500 Hz 峰值力 $&lt; 15\ \mathrm{N}$、非法碰撞數為 <code>0</code>。</li>
+            <li><strong>姿態誤差突破</strong>：<code>rod_tilt_3deg</code>（$\pm 3^\circ$ 傾角）與 <code>rect_yaw_15deg</code>（$\pm 15^\circ$ Yaw）由 0% 提升至 $\ge 80\%$ 成功率且 <code>SEATED</code> 階段無姿態彈回峰值力。</li>
+            <li><strong>無倒角提升</strong>：<code>TiltAndAlignPolicy</code> 於 <code>rod_no_chamfer</code> 成功率達 $\ge 90\%$（優於原 67%–83%）。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 5 ==================== -->
+    <section id="benchmarks">
+      <div class="section-header">
+        <span class="section-num">05</span>
+        <h2>Phase 5 新增 6-DoF 評測場景矩陣（<code>--scenarios 6dof</code>）</h2>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>場景名稱</th>
+              <th>名義孔口姿態（IK 實測）</th>
+              <th>工件規格</th>
+              <th>6-DoF 擾動範圍</th>
+              <th>感測／碰撞設定</th>
+              <th>主要驗證能力</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>horizontal_rod</code></td>
+              <td>水平面朝 $-X$<br><code>mouth=(0.55, 0, 0.55)</code></td>
+              <td>8 mm 圓柱<br>間隙 0.507 mm</td>
+              <td>$\pm 5\ \mathrm{mm}$ $(u,v)$<br>$0$ 傾角</td>
+              <td>理想 F/T；開啟碰撞監測</td>
+              <td>任務座標系、張量剛度與水平伸展平滑雙對角阻尼</td>
+            </tr>
+            <tr>
+              <td><code>tilted_30deg_rod</code></td>
+              <td>傾斜 $30^\circ$<br><code>mouth=(0.50, 0, 0.30)</code></td>
+              <td>8 mm 圓柱<br>間隙 0.507 mm</td>
+              <td>$\pm 5\ \mathrm{mm}$ $(u,v)$<br>$\pm 2\ \mathrm{mm}$ $(w)$</td>
+              <td>理想 F/T</td>
+              <td>非軸對齊斜角剛度張量 $K_W$ 與軸向高度不確定度 $\Delta w$</td>
+            </tr>
+            <tr>
+              <td><code>rod_tilt_3deg</code></td>
+              <td>垂直向下</td>
+              <td>8 mm 圓柱<br>間隙 0.507 mm</td>
+              <td>$\pm 4\ \mathrm{mm}$ $(u,v)$<br>$\pm 3^\circ$ $(\alpha,\beta)$</td>
+              <td>理想 F/T</td>
+              <td>Exact Active RCC 傾角順應與防兩點 Wedging 退刀解卡</td>
+            </tr>
+            <tr>
+              <td><code>rect_yaw_15deg</code></td>
+              <td>垂直向下</td>
+              <td>12×8 mm 矩形<br>間隙 0.507 mm</td>
+              <td>$\pm 4\ \mathrm{mm}$ $(u,v)$<br>$\pm 15^\circ$ $(\gamma)$</td>
+              <td>理想 F/T</td>
+              <td>插銷自身軸 $\tau_{\text{axial}}$ Yaw 導納 + Torsional Dither 破靜摩擦</td>
+            </tr>
+            <tr>
+              <td><code>horizontal_payload_err</code></td>
+              <td>水平面朝 $-X$<br><code>mouth=(0.55, 0, 0.55)</code></td>
+              <td>8 mm 圓柱<br>間隙 0.507 mm</td>
+              <td>$\pm 4\ \mathrm{mm}$ $(u,v)$<br>$\pm 2^\circ$ $(\alpha,\beta)$</td>
+              <td>法蘭本體偏壓 + $\pm 50\ \mathrm{g}$ 負載／質心誤差 + 雜訊</td>
+              <td>姿態相關 10 參數重力殘差與法蘭偏壓線上補償</td>
+            </tr>
+            <tr>
+              <td><code>horizontal_rect_6dof</code></td>
+              <td>水平面朝 $-X$<br><code>mouth=(0.55, 0, 0.55)</code></td>
+              <td>12×8 mm 矩形<br>間隙 0.507 mm</td>
+              <td>$\pm 3.5\ \mathrm{mm}$ $(u,v)$, $\pm 1.5\ \mathrm{mm}$ $(w)$<br>$\pm 2^\circ$ $(\alpha,\beta)$, $\pm 10^\circ$ $(\gamma)$</td>
+              <td>含雜訊 + 本體偏壓；開啟碰撞監測</td>
+              <td><strong>Phase 5 終極綜合考題</strong>：水平 + 6-DoF 全維度不確定度</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== Section 6 ==================== -->
+    <section id="risks">
+      <div class="section-header">
+        <span class="section-num">06</span>
+        <h2>關鍵工程風險、已知物理極限與 Phase 6 銜接點</h2>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-tag tag-rose">工程風險與緩解策略</span>
+          <h3>實作中必須控管的 4 個技術風險</h3>
+          <ul class="clean">
+            <li><strong>Active RCC 與虛擬導納雙重柔順震盪</strong>：Torque 模式啟用低旋轉剛度 + Exact Active RCC 時，若上層同時給高增益 <code>k_rot_admit</code> 易產生搖擺極限環。<strong>緩解：</strong>維持依線上柔度 $C_n$ 門控，Torque 模式以幾何阻抗為主＋低增益慢追蹤，Position Diff-IK 才由上層 6D 導納主導順應。</li>
+            <li><strong><code>inertia_shaped</code> 與策略前饋阻尼重複疊加</strong>：實測水平姿態下 <code>inertia_shaped</code> 平動阻尼達 $69\text{–}182\ \mathrm{N\cdot s/m}$。<strong>緩解：</strong>搭配 <code>inertia_shaped</code> 時自動關閉或大幅縮減 <code>extra_vel_damping</code>，避免過阻尼拖慢進給。</li>
+            <li><strong>三姿態重力辨識的空間需求</strong>：要讓 $18\times 10$ 最小二乘條件數良好，3 組自由空間姿態須有 $\ge 15^\circ\text{–}20^\circ$ 非重力軸傾角差，在僅 $8\ \mathrm{mm}$ 懸停高度會撞孔緣。<strong>緩解：</strong>僅在啟用 <code>multi_pose_lsq</code> 時提高懸停高度至 $25\ \mathrm{mm}$ 並先做辨識再進場。</li>
+            <li><strong>平移 vs. 傾角力矩歧義（經典控制天花板）</strong>：當同時存在大平移與大傾角（如 <code>horizontal_rect_6dof</code>）時，單步線性導納仍有偶發失敗上限——這將直接量化 Phase 6「時序 6D 力覺歷史 + $\mathrm{SE}(3)$-不變 Residual RL」的真實增益。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-violet">預留 Phase 6 AI 接軌介面</span>
+          <h3>讓 Phase 5 的每一行投資都直接服務 Phase 6 RL</h3>
+          <ul class="clean">
+            <li><strong>共用無狀態幾何層（<code>controllers/task_frame.py</code>）</strong>：Phase 6 的 RL Observation Wrapper 可直接呼叫，產出天然 $\mathrm{SE}(3)$-不變的局部觀測 $[\mathbf{p}_{\text{tip}}^T,\ \boldsymbol{\theta}_{\text{err}}^T,\ \mathbf{v}_{\text{tip}}^T,\ \mathbf{w}_{\text{tip}}^T]$。</li>
+            <li><strong>即插即用的 VICES + Residual RL 動作介面</strong>：Phase 5.2 的 <code>ActionCommand(mode="delta_pose", stiffness=..., task_quat=..., compliance_offset_local=...)</code> 直接滿足可變阻抗殘差學習需求。</li>
+            <li><strong>FORGE 風格安全指標與領域隨機化</strong>：Phase 5.1 新增的 500 Hz 峰值接觸力、<code>illegal_collision_count</code>、法蘭本體偏壓與負載標定誤差，可直接轉化為 Phase 6 的安全獎勵與領域隨機化分布。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 7 ==================== -->
+    <section id="review">
+      <div class="section-header">
+        <span class="section-num">07</span>
+        <h2>Subagent 技術審查紀錄、已套用修正與待確認關鍵提問</h2>
+      </div>
+
+      <div class="callout callout-ok">
+        <strong>審查執行摘要（Reviewer: Robotics Control Plan Reviewer · MuJoCo 4.2.0 實測驗證）：</strong>
+        獨立審查 Subagent 逐行比對了初版計畫與全部 15 支核心原始碼／測試檔，並於本機 MuJoCo 4.2.0 環境執行 200+ 筆 7-DoF IK 掃描、$\Lambda(q)$ 模態分解與接觸碰撞實測，共揪出 <strong>7 項 Must-Fix 阻塞／數學錯誤</strong> 與 <strong>5 項 Should-Improve 穩健性強化</strong>。上述所有修正<strong>均已完整反映於本文件 Rev 1.1 之 Section 1–6</strong>。
+      </div>
+
+      <h3>7.1 已修正之 7 大 Must-Fix 審查項目一覽</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>編號</th>
+              <th>審查發現之原問題（Rev 1.0）</th>
+              <th>MuJoCo 實測／程式碼佐證</th>
+              <th>Rev 1.1 修正方案</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-1</span></td>
+              <td>水平工作點 <code>(0.55, 0, 0.35)</code> 物理不可達且 <code>HOME_QPOS</code> 嚴重穿模；底座旋轉後懸空</td>
+              <td>Panda IK 掃描撞死 <code>joint5/joint6</code>（誤差 17–20 mm）；<code>HOME_QPOS</code> 下 <code>link7</code> 嵌入孔座產生 <code>ncon=86</code></td>
+              <td>改用實測甜蜜點 <code>mouth=(0.55, 0, 0.55)</code>（$\sigma_{\min}\ge 0.191$、關節餘量 $\ge 17.5^\circ$、零碰撞），提供 <code>socket_origin_from_mouth()</code> 並獨立 <code>worldbody</code> 治具支架</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-2</span></td>
+              <td>既有 <code>task_impedance.py:233</code> 於 MuJoCo 4.2.0 崩潰</td>
+              <td>MuJoCo 4.2 移除 <code>data.qM</code> 且變更 <code>mj_fullM(model, data, dst)</code> 簽名，開啟 <code>nullspace="dynamic"</code> 立即 <code>AttributeError</code></td>
+              <td>納入 Phase 5.2 首要修復，改採 <code>mj_fullM(model, data, M_full)</code> / <code>mj_solveM</code>（實測單步僅 $0.045\ \mathrm{ms}$）</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-3</span></td>
+              <td>雙對角化阻尼用 <code>Z=diag(1,1,1,0.5,0.5,0.5)</code> 導致模態錯配與特徵值交叉跳變；均勻 $\lambda_\Lambda^2 I_6$ 爆衝</td>
+              <td>實測 $\|\Lambda_{pr}\|_F = 1.93\text{–}2.24$，<code>eigh</code> mode 1 為 78% 旋轉、mode 3 為 83% 平動；近奇異點阻尼可爆衝 $10^4\times$</td>
+              <td>改為分尺度特徵值夾限 $\Lambda(q)$（平動 $\le 30\ \mathrm{kg}$、旋轉 $\le 3\ \mathrm{kg\cdot m^2}$）+ 純量 $\zeta I_6$ 雙對角化 $D_W(q)$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-4</span></td>
+              <td>Active RCC 用 $S^T K_{\text{tip}} S \mathbf{e}_{\text{tcp}}$ 近似產生二階寄生力並破壞 <code>leash_pos</code></td>
+              <td>$\theta=5^\circ\text{–}8^\circ$ 產生 $0.12\text{–}0.31\ \mathrm{N}$ 寄生軸力，且與 <code>v_des</code> / <code>f_ff</code> 參考點錯位</td>
+              <td>改採精確順應中心 $C$（直接算 $\mathbf{p}_{c,\text{ref}}-\mathbf{p}_c$、$J_c$、$\Lambda_c$、$D_c^W$，TCP 前饋透過 $J_{\text{tcp}}^T\mathbf{f}_{\text{ff,tcp}}$）</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-5</span></td>
+              <td>式 (2.6) 漏掉法蘭力偏壓遷移交叉項且 $\Delta m=0$ 時質心誤差錯誤歸零</td>
+              <td>$0.25\ \mathrm{N}$ 法蘭偏壓經 $0.1034\ \mathrm{m}$ 產生 $25.85\ \mathrm{mN\cdot m}$ 力矩偏壓；整項乘 $\Delta m$ 使純質心誤差消失</td>
+              <td>重寫精確 10 參數線性殘差式（含 $\tilde{\mathbf{b}}_\tau^F$ 與合併一階質量矩 $\boldsymbol{\mu}^F$），並明訂僅作用於 <code>wrench_ft</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-6</span></td>
+              <td><code>SEATED</code> 強制歸零姿態撞壁 + <code>rect_yaw_15deg</code> 觸發 fallback 拖離死鎖</td>
+              <td>對稱兩角接觸倒角時 CoP $\approx 0$ 且 $\mu=0.75$ 靜摩擦極大；<code>docking_common.py:596</code> 強制切回 <code>_q_target</code></td>
+              <td><code>SEATED</code> 鎖持對齊姿態；採 Swing×Twist + 自身軸 $\tau_{\text{axial}}$；將 $|\tau_{\text{axial}}|$ 列為有效接觸抑制 fallback 並啟用必要 Torsional Dither</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-7</span></td>
+              <td>現有測試白盒依賴與 <code>_StubEnv</code> 斷裂風險</td>
+              <td><code>test_phase3.py:330-332</code> 直接呼叫私有 <code>_pos_ref</code> 與 <code>_on_enter_insert(tip_z=...)</code>；<code>test_phase4.py:428</code> 僅回傳 7 個舊 key</td>
+              <td><code>runner.py</code> 一律用 <code>info.get()</code>；3/6-tuple 雙容；<code>ForceDockingBase</code> 保留相容 property 與簽名包裝</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top: 24px;">7.2 已確認鎖定之 6 項設計決策（Decisions Locked · Rev 1.2）</h3>
+      <div class="callout callout-ok">
+        <strong>使用者確認紀錄：</strong>全部 6 項推薦方案皆已確認拍板（其中 Q3 採「<code>body_frame</code> 與 <code>multi_pose_lsq</code> 兩者皆實作」：一般 6-DoF 場景預設 <code>body_frame</code> 零耗時，負載誤差場景 <code>horizontal_payload_err</code> 啟用 <code>multi_pose_lsq</code>）。
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>決策項</th>
+              <th>拍板規格</th>
+              <th>影響模組</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q1 已鎖定</span></td>
+              <td><strong>方案 A：預對準懸停起姿</strong> — 水平與 $30^\circ$ 場景採實測可達之 <code>HORIZONTAL_HOME_QPOS</code> / <code>TILTED_30_HOME_QPOS</code> 起步，聚焦近距離 6D 力覺對接</td>
+              <td><code>scene_builder.py</code>, <code>assembly_env.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q2 已鎖定</span></td>
+              <td><strong>方案 A：獨立註冊 <code>"impedance_se3"</code></strong> — 保留原 <code>"impedance"</code>（<code>unit_mass</code>）作消融對照，另於 <code>DEFAULT_CONTROLLERS</code> 註冊 <code>"impedance_se3"</code>（<code>inertia_shaped</code> + Exact Active RCC）</td>
+              <td><code>task_impedance.py</code>, <code>eval/runner.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q3 已鎖定</span></td>
+              <td><strong>兩者皆實作（<code>tare_mode</code> 可切換）</strong> — 同時實作 <code>"world_static"</code>（舊相容）、<code>"body_frame"</code>（一般 6-DoF 預設，零額外耗時）與 <code>"multi_pose_lsq"</code>（3 姿態 10 參數線性 LSQ，於 <code>horizontal_payload_err</code> 啟用）</td>
+              <td><code>sensors.py</code>, <code>docking_common.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q4 已鎖定</span></td>
+              <td><strong>方案 A：精簡高命中 <code>TiltAndAlignPolicy</code></strong> — Baseline 3 優先專攻無倒角（<code>rod_no_chamfer</code>）、傾角誤差與水平／斜角圓柱；全 6-DoF 矩形 Yaw 對齊以 <code>AdmittanceDockingPolicy</code>（Swing×Twist + $\tau_{\text{axial}}$ + Torsional Dither）為主力</td>
+              <td><code>policies/tilt_align.py</code>, <code>admittance_docking.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q5 已鎖定</span></td>
+              <td><strong>方案 A：世界系向量 + 任務系剛度契約</strong> — <code>ActionCommand</code> 空間向量維持世界系 $\mathcal{F}_W$，僅 <code>stiffness</code>、<code>lock_tilt/yaw</code> 與 leash 依附 <code>task_quat</code>（加上 <code>compliance_offset_local</code> 支援 Exact Active RCC）</td>
+              <td><code>controllers/base.py</code>, <code>task_impedance.py</code>, <code>diff_ik.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q6 已鎖定</span></td>
+              <td><strong>嚴格 6D 成功判定 + 舊測試零修改</strong> — 全工件檢查 <code>tilt_error_rad &lt;= 3°</code>、<code>symmetry &gt; 0</code> 強制檢查 <code>yaw_error_rad &lt;= 5°</code>；<code>ForceDockingBase</code> 保留 <code>_pos_ref</code> 與 <code>_on_enter_insert(tip_z=..., mouth_z=...)</code> 相容包裝，確保 <code>test_phase1..4.py</code> 零修改全過</td>
+              <td><code>assembly_env.py</code>, <code>docking_common.py</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top: 24px;">7.3 建議之開發與驗證節奏</h3>
+      <div class="grid-3" style="margin-top: 10px;">
+        <div class="card">
+          <span class="card-tag tag-blue">Step 1 · Phase 5.1</span>
+          <h3>先落實 6-DoF 環境與 IK 預檢</h3>
+          <p>獨立完成 <code>workpieces</code> / <code>scene_builder</code> / <code>sensors</code> / <code>assembly_env</code> / <code>eval</code> 並跑通 <code>test_phase5_1_env.py</code> 與全套舊測試，確保水平／傾斜場景在腳本推入下 100% 物理正確。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-amber">Step 2 · Phase 5.2</span>
+          <h3>升級底層控制與 <code>task_frame.py</code></h3>
+          <p>修完 <code>mj_fullM</code>、完成張量剛度＋平滑雙對角阻尼＋Exact Active RCC＋Adaptive DLS，跑通 <code>test_phase5_2_ctrl.py</code> 確認旋轉不變性、無跳變與 500 Hz 效能。</p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-green">Step 3 · Phase 5.3</span>
+          <h3>重構 6D 策略與跑滿 <code>6dof</code> 基準</h3>
+          <p>升級 <code>ForceDockingBase</code>、<code>Spiral</code>、<code>Admittance</code>，新增 <code>TiltAndAlign</code>，以 <code>run_benchmark.py --scenarios 6dof</code> 產出完整 CSV／Markdown／任務系 F/T 圖表收尾。</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>RobotArmAssembling · Phase 5 Technical Implementation Plan (Rev 1.2 · Decisions Locked)</span>
+      <span>Verified against MuJoCo 4.2.0 · Prerequisite: Phase 1–4 Completed · Next: Phase 6 SE(3)-Invariant Residual RL</span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -12,6 +12,12 @@ Examples:
     # Quick 4-scenario subset
     uv run python scripts/run_benchmark.py --scenarios quick --episodes 4
 
+    # Phase 5 6-DoF spatial assembly ladder (6 scenarios)
+    uv run python scripts/run_benchmark.py --scenarios 6dof --episodes 6
+
+    # All 13 scenarios (Phase 4 ladder + Phase 5 6dof)
+    uv run python scripts/run_benchmark.py --scenarios all --episodes 6
+
     # Custom scenario / policy / controller subset
     uv run python scripts/run_benchmark.py --scenarios rod_standard,rect_peg_aligned --policies admittance --controllers impedance,diff_ik
 """
@@ -42,6 +48,12 @@ from eval import (
 REPRESENTATIVE_TRACE_SCENARIOS: tuple[str, ...] = (
     "rod_standard",
     "rect_peg_aligned",
+    "horizontal_rod",
+    "tilted_30deg_rod",
+    "rod_tilt_3deg",
+    "rect_yaw_15deg",
+    "horizontal_payload_err",
+    "horizontal_rect_6dof",
 )
 
 
@@ -73,7 +85,8 @@ def main() -> None:
         type=str,
         default="ladder",
         help=(
-            'Scenario preset ("ladder" = all 7 scenarios, "quick" = 4 core scenarios) '
+            'Scenario preset ("ladder" = 7 Phase 4 scenarios, "quick" = 4 core scenarios, '
+            '"6dof" = 6 Phase 5 6-DoF scenarios, "all" = all 13 scenarios) '
             "or comma-separated scenario names (default: ladder)."
         ),
     )
@@ -81,13 +94,13 @@ def main() -> None:
         "--policies",
         type=str,
         default="spiral,admittance",
-        help="Comma-separated policy names (default: spiral,admittance).",
+        help="Comma-separated policy names (available: spiral, admittance, tilt_align; default: spiral,admittance).",
     )
     parser.add_argument(
         "--controllers",
         type=str,
         default="impedance,diff_ik",
-        help="Comma-separated controller names (default: impedance,diff_ik).",
+        help="Comma-separated controller names (available: impedance, impedance_se3, diff_ik; default: impedance,diff_ik).",
     )
     parser.add_argument(
         "--episodes",
@@ -135,7 +148,23 @@ def main() -> None:
 
     out_dir = Path(args.out_dir)
     ep_csv, sum_csv = report.save_csvs(out_dir)
-    ladder_png = plot_difficulty_ladder(report, out_dir / "difficulty_ladder.png")
+    is_phase5 = args.scenarios.strip().lower() in ("6dof", "all") or any(
+        sc.nominal_socket_quat is not None
+        or sc.offset_z_range > 0.0
+        or sc.offset_tilt_range > 0.0
+        for sc in report.scenarios
+    )
+    ladder_title = (
+        f"Phase 5 6-DoF No-Vision Assembly Benchmark ({args.episodes} Episodes / Cell)"
+        if is_phase5
+        else None
+    )
+    report_title = (
+        "Phase 5 6-DoF No-Vision Assembly Benchmark Report"
+        if is_phase5
+        else "Phase 4 No-Vision Assembly Benchmark Report"
+    )
+    ladder_png = plot_difficulty_ladder(report, out_dir / "difficulty_ladder.png", title=ladder_title)
 
     scenario_names = [sc.name for sc in report.scenarios]
     trace_targets = [name for name in REPRESENTATIVE_TRACE_SCENARIOS if name in scenario_names]
@@ -159,6 +188,7 @@ def main() -> None:
 
     report_md = report.save_markdown(
         out_dir / "report.md",
+        title=report_title,
         image_paths=[ladder_png, *trace_pngs],
         seed=args.seed,
     )

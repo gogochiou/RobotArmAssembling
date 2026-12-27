@@ -24,6 +24,7 @@ Sign convention (world frame, at ``tcp_site``):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import mujoco
 import numpy as np
@@ -46,6 +47,23 @@ class SensorNoiseConfig:
     torque_noise_std: float = 0.0  # [N*m]
     force_bias_range: float = 0.0  # [N] uniform [-r, r] sampled per reset
     torque_bias_range: float = 0.0  # [N*m]
+    bias_frame: Literal["world", "sensor"] = "world"
+    payload_mass_error_range: float = 0.0  # [kg] uniform [-r, r] mass error (wrench_ft only)
+    payload_com_error_range: float = 0.0  # [m] uniform [-r, r]^3 flange-frame CoM error (wrench_ft only)
+
+    def __post_init__(self) -> None:
+        if self.bias_frame not in ("world", "sensor"):
+            raise ValueError(
+                f"bias_frame must be 'world' or 'sensor', got {self.bias_frame!r}."
+            )
+        if self.payload_mass_error_range < 0.0:
+            raise ValueError(
+                f"payload_mass_error_range must be non-negative, got {self.payload_mass_error_range}."
+            )
+        if self.payload_com_error_range < 0.0:
+            raise ValueError(
+                f"payload_com_error_range must be non-negative, got {self.payload_com_error_range}."
+            )
 
 
 @dataclass
@@ -126,8 +144,39 @@ class SensorSuite:
         self._ft_filtered = np.zeros(6, dtype=np.float64)
         self._jac_filtered = np.zeros(6, dtype=np.float64)
         self._ft_bias = np.zeros(6, dtype=np.float64)
+        self._ft_bias_local = np.zeros(6, dtype=np.float64)
         self._jac_bias = np.zeros(6, dtype=np.float64)
+        self._payload_mass_error = 0.0
+        self._payload_com_error_local = np.zeros(3, dtype=np.float64)
+        self._tool_mass_true = float(
+            sum(float(model.body_mass[bid]) for bid in self._tool_body_ids)
+        )
         self._initialized = False
+
+    @property
+    def ft_bias_local(self) -> np.ndarray:
+        """Sampled flange-frame static bias ``[b_f^F, b_tau^F]`` (used when ``bias_frame='sensor'``)."""
+        return self._ft_bias_local.copy()
+
+    @property
+    def ft_bias_world(self) -> np.ndarray:
+        """Sampled world-frame static F/T bias (used when ``bias_frame='world'``)."""
+        return self._ft_bias.copy()
+
+    @property
+    def payload_mass_error(self) -> float:
+        """Sampled payload mass error ``dm = m_true - m_est`` [kg] (applied to ``wrench_ft`` only)."""
+        return float(self._payload_mass_error)
+
+    @property
+    def payload_com_error_local(self) -> np.ndarray:
+        """Sampled flange-frame CoM error ``dc^F = c_true^F - c_est^F`` [m] (``wrench_ft`` only)."""
+        return self._payload_com_error_local.copy()
+
+    @property
+    def tool_mass_true(self) -> float:
+        """Total true mass [kg] of all bodies rigidly below the wrist F/T site."""
+        return float(self._tool_mass_true)
 
     def reset(self, rng: np.random.Generator | None = None) -> None:
         self._ft_filtered[:] = 0.0
@@ -135,13 +184,34 @@ class SensorSuite:
         self._initialized = False
         cfg = self.noise_cfg
         if rng is not None and (cfg.force_bias_range > 0.0 or cfg.torque_bias_range > 0.0):
-            self._ft_bias[:3] = rng.uniform(-cfg.force_bias_range, cfg.force_bias_range, size=3)
-            self._ft_bias[3:] = rng.uniform(-cfg.torque_bias_range, cfg.torque_bias_range, size=3)
+            if cfg.bias_frame == "sensor":
+                self._ft_bias_local[:3] = rng.uniform(-cfg.force_bias_range, cfg.force_bias_range, size=3)
+                self._ft_bias_local[3:] = rng.uniform(-cfg.torque_bias_range, cfg.torque_bias_range, size=3)
+                self._ft_bias[:] = 0.0
+            else:
+                self._ft_bias[:3] = rng.uniform(-cfg.force_bias_range, cfg.force_bias_range, size=3)
+                self._ft_bias[3:] = rng.uniform(-cfg.torque_bias_range, cfg.torque_bias_range, size=3)
+                self._ft_bias_local[:] = 0.0
             self._jac_bias[:3] = rng.uniform(-cfg.force_bias_range, cfg.force_bias_range, size=3)
             self._jac_bias[3:] = rng.uniform(-cfg.torque_bias_range, cfg.torque_bias_range, size=3)
         else:
             self._ft_bias[:] = 0.0
+            self._ft_bias_local[:] = 0.0
             self._jac_bias[:] = 0.0
+
+        if rng is not None and cfg.payload_mass_error_range > 0.0:
+            self._payload_mass_error = float(
+                rng.uniform(-cfg.payload_mass_error_range, cfg.payload_mass_error_range)
+            )
+        else:
+            self._payload_mass_error = 0.0
+
+        if rng is not None and cfg.payload_com_error_range > 0.0:
+            self._payload_com_error_local = rng.uniform(
+                -cfg.payload_com_error_range, cfg.payload_com_error_range, size=3
+            ).astype(np.float64)
+        else:
+            self._payload_com_error_local[:] = 0.0
 
     def _read_world_ft_wrench(
         self,
@@ -154,15 +224,20 @@ class SensorSuite:
             return np.zeros(6, dtype=np.float64)
 
         f_local = (
-            data.sensordata[self._force_adr : self._force_adr + 3]
+            data.sensordata[self._force_adr : self._force_adr + 3].copy()
             if self._force_adr is not None
             else np.zeros(3, dtype=np.float64)
         )
         t_local = (
-            data.sensordata[self._torque_adr : self._torque_adr + 3]
+            data.sensordata[self._torque_adr : self._torque_adr + 3].copy()
             if self._torque_adr is not None
             else np.zeros(3, dtype=np.float64)
         )
+
+        # Apply flange-frame static bias before rotation and lever-arm transport to TCP.
+        if self.noise_cfg.bias_frame == "sensor":
+            f_local = f_local + self._ft_bias_local[:3]
+            t_local = t_local + self._ft_bias_local[3:]
 
         # MuJoCo <force>/<torque> measures parent-on-child wrench in the site local frame.
         # Negating after rotation yields the external wrench applied ON the tool in world frame.
@@ -171,16 +246,34 @@ class SensorSuite:
         f_world = -(R_site @ f_local)
         t_site_world = -(R_site @ t_local)
 
-        # Analytically remove static gravity wrench of all bodies below the wrist sensor.
+        # Analytically remove static gravity wrench of all bodies below the wrist sensor,
+        # optionally using perturbed (m_est, c_est^F) to model calibration error (eq. 2.6).
         if self.compensate_tool_gravity and self._tool_body_ids:
             g = model.opt.gravity
-            for body_id in self._tool_body_ids:
-                mass = float(model.body_mass[body_id])
-                if mass <= 0.0:
-                    continue
-                fg = mass * g
-                f_world = f_world - fg
-                t_site_world = t_site_world - np.cross(data.xipos[body_id] - p_site, fg)
+            if self._payload_mass_error == 0.0 and not np.any(self._payload_com_error_local):
+                for body_id in self._tool_body_ids:
+                    mass = float(model.body_mass[body_id])
+                    if mass <= 0.0:
+                        continue
+                    fg = mass * g
+                    f_world = f_world - fg
+                    t_site_world = t_site_world - np.cross(data.xipos[body_id] - p_site, fg)
+            else:
+                m_true = 0.0
+                first_moment_world = np.zeros(3, dtype=np.float64)
+                for body_id in self._tool_body_ids:
+                    mass = float(model.body_mass[body_id])
+                    if mass <= 0.0:
+                        continue
+                    m_true += mass
+                    first_moment_world += mass * (data.xipos[body_id] - p_site)
+                if m_true > 0.0:
+                    c_true_local = R_site.T @ (first_moment_world / m_true)
+                    m_est = m_true - self._payload_mass_error
+                    c_est_local = c_true_local - self._payload_com_error_local
+                    fg_est = m_est * g
+                    f_world = f_world - fg_est
+                    t_site_world = t_site_world - np.cross(R_site @ c_est_local, fg_est)
 
         # Transport torque from flange sensor origin to TCP so it matches wrench_jac directly.
         if self.wrench_at_tcp:

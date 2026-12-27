@@ -25,12 +25,15 @@ from controllers.math_utils import (
     quat_inv,
     quat_mul,
     quat_normalize,
+    quat_to_mat,
     rotvec_to_quat,
+    swing_twist_axis,
     twist_z,
 )
 from sim.scene_builder import ARM_JOINT_NAMES, TCP_SITE
 
 DEFAULT_NULLSPACE_KN = (10.0, 10.0, 10.0, 10.0, 5.0, 5.0, 5.0)
+_Q_Y_PI = np.array([0.0, 0.0, 1.0, 0.0], dtype=np.float64)
 
 
 @dataclass
@@ -50,6 +53,24 @@ class DiffIKConfig:
     lock_tilt: bool = False
     lock_yaw: bool = False
     joint_margin: float = 0.02  # [rad] safety margin from hard joint limits
+    adaptive_dls_sigma0: float = 0.0  # 0.0 disables adaptive singular-value damping
+    adaptive_dls_max_damping: float = 0.08
+    joint_limit_avoidance_kn: float = 0.0  # null-space joint-limit repulsive gain [1/s]
+    joint_limit_margin: float = 0.15  # [rad] activation distance from hard joint limits
+
+    def __post_init__(self) -> None:
+        if self.damping < 0.0:
+            raise ValueError(f"damping must be non-negative, got {self.damping}.")
+        if self.integration_dt <= 0.0:
+            raise ValueError(f"integration_dt must be positive, got {self.integration_dt}.")
+        if self.adaptive_dls_sigma0 < 0.0 or self.adaptive_dls_max_damping < 0.0:
+            raise ValueError("adaptive_dls_sigma0 and adaptive_dls_max_damping must be non-negative.")
+        if self.joint_limit_avoidance_kn < 0.0 or self.joint_limit_margin < 0.0:
+            raise ValueError("joint_limit_avoidance_kn and joint_limit_margin must be non-negative.")
+        if self.leash_pos <= 0.0 or self.leash_rot <= 0.0:
+            raise ValueError(
+                f"leash_pos and leash_rot must be positive, got leash_pos={self.leash_pos}, leash_rot={self.leash_rot}."
+            )
 
 
 class DiffIKController(BaseController):
@@ -65,6 +86,8 @@ class DiffIKController(BaseController):
         self._dof_ids: np.ndarray | None = None
         self._q_min: np.ndarray | None = None
         self._q_max: np.ndarray | None = None
+        self._q_min_hard: np.ndarray | None = None
+        self._q_max_hard: np.ndarray | None = None
         self._q_posture: np.ndarray | None = None
         self._x_ref: np.ndarray | None = None
         self._q_ref: np.ndarray | None = None
@@ -79,6 +102,8 @@ class DiffIKController(BaseController):
             self._qpos_ids, self._dof_ids, q_min, q_max = get_arm_indices(
                 model, self.cfg.joint_names
             )
+            self._q_min_hard = q_min.copy()
+            self._q_max_hard = q_max.copy()
             self._q_min = q_min + self.cfg.joint_margin
             self._q_max = q_max - self.cfg.joint_margin
         if self._x_ref is None or self._q_ref is None or self._q_posture is None:
@@ -121,20 +146,47 @@ class DiffIKController(BaseController):
                 if cmd.delta_rotvec is None
                 else np.asarray(cmd.delta_rotvec, dtype=np.float64)
             )
-            if self.cfg.lock_tilt:
-                drot = drot.copy()
-                drot[0] = 0.0
-                drot[1] = 0.0
-            if self.cfg.lock_yaw:
-                drot = drot.copy()
-                drot[2] = 0.0
+            if cmd.task_quat is not None:
+                q_T = quat_normalize(cmd.task_quat)
+                R_T = quat_to_mat(q_T)
+                z_T = R_T[:, 2]
+                q_anchor = quat_normalize(quat_mul(q_T, _Q_Y_PI))
+                if self.cfg.lock_tilt or self.cfg.lock_yaw:
+                    drot_T = R_T.T @ drot
+                    if self.cfg.lock_tilt:
+                        drot_T[0] = 0.0
+                        drot_T[1] = 0.0
+                    if self.cfg.lock_yaw:
+                        drot_T[2] = 0.0
+                    drot = R_T @ drot_T
+                self._x_ref = pos + clip_norm((self._x_ref + dpos) - pos, self.cfg.leash_pos)
+                q_next = quat_mul(rotvec_to_quat(drot), self._q_ref)
+                rot_err_T = clip_norm(
+                    R_T.T @ quat_error_rotvec(q_next, quat), self.cfg.leash_rot
+                )
+                self._q_ref = quat_mul(rotvec_to_quat(R_T @ rot_err_T), quat)
+                if self.cfg.lock_tilt:
+                    q_rel = quat_mul(self._q_ref, quat_inv(q_anchor))
+                    self._q_ref = quat_normalize(
+                        quat_mul(swing_twist_axis(q_rel, z_T), q_anchor)
+                    )
+            else:
+                if self.cfg.lock_tilt:
+                    drot = drot.copy()
+                    drot[0] = 0.0
+                    drot[1] = 0.0
+                if self.cfg.lock_yaw:
+                    drot = drot.copy()
+                    drot[2] = 0.0
 
-            self._x_ref = pos + clip_norm((self._x_ref + dpos) - pos, self.cfg.leash_pos)
-            q_next = quat_mul(rotvec_to_quat(drot), self._q_ref)
-            rot_err = clip_norm(quat_error_rotvec(q_next, quat), self.cfg.leash_rot)
-            self._q_ref = quat_mul(rotvec_to_quat(rot_err), quat)
-            if self.cfg.lock_tilt:
-                self._q_ref = quat_mul(twist_z(quat_mul(self._q_ref, quat_inv(self._q0))), self._q0)
+                self._x_ref = pos + clip_norm((self._x_ref + dpos) - pos, self.cfg.leash_pos)
+                q_next = quat_mul(rotvec_to_quat(drot), self._q_ref)
+                rot_err = clip_norm(quat_error_rotvec(q_next, quat), self.cfg.leash_rot)
+                self._q_ref = quat_mul(rotvec_to_quat(rot_err), quat)
+                if self.cfg.lock_tilt:
+                    self._q_ref = quat_mul(
+                        twist_z(quat_mul(self._q_ref, quat_inv(self._q0))), self._q0
+                    )
         else:
             raise ValueError(
                 f"DiffIKController does not support ActionCommand mode={cmd.mode!r}. "
@@ -151,6 +203,8 @@ class DiffIKController(BaseController):
             and self._dof_ids is not None
             and self._q_min is not None
             and self._q_max is not None
+            and self._q_min_hard is not None
+            and self._q_max_hard is not None
             and self._x_ref is not None
             and self._q_ref is not None
             and self._q_posture is not None
@@ -165,15 +219,27 @@ class DiffIKController(BaseController):
             twist = twist + np.asarray(cmd.vel, dtype=np.float64)
 
         J = get_site_jacobian(model, data, self._site_id, self._dof_ids)  # (6, 7)
-        jjt = J @ J.T + (self.cfg.damping**2) * np.eye(6, dtype=np.float64)
+        lam = float(self.cfg.damping)
+        if self.cfg.adaptive_dls_sigma0 > 0.0:
+            sigma_min = float(np.linalg.svd(J, compute_uv=False)[-1])
+            ratio = max(0.0, 1.0 - sigma_min / float(self.cfg.adaptive_dls_sigma0))
+            lam = lam + float(self.cfg.adaptive_dls_max_damping) * (ratio * ratio)
+
+        jjt = J @ J.T + (lam * lam) * np.eye(6, dtype=np.float64)
         J_pinv = J.T @ np.linalg.inv(jjt)
 
         q = data.qpos[self._qpos_ids]
         dq = J_pinv @ twist
 
-        # Null-space posture velocity (does not disturb task-space twist).
+        # Null-space posture + optional joint-limit avoidance velocity.
+        dq_null = self._kn * (self._q_posture - q)
+        if self.cfg.joint_limit_avoidance_kn > 0.0:
+            margin = float(self.cfg.joint_limit_margin)
+            lo_pen = np.maximum(0.0, (self._q_min_hard + margin) - q)
+            hi_pen = np.maximum(0.0, q - (self._q_max_hard - margin))
+            dq_null = dq_null + float(self.cfg.joint_limit_avoidance_kn) * (lo_pen - hi_pen)
         N = np.eye(J.shape[1], dtype=np.float64) - J_pinv @ J
-        dq = dq + N @ (self._kn * (self._q_posture - q))
+        dq = dq + N @ dq_null
 
         # Preserve joint velocity direction while respecting max_angvel.
         if self.cfg.max_angvel > 0.0:

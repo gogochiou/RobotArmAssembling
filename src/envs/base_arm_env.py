@@ -107,7 +107,12 @@ class BaseArmEnv:
         if seed is not None:
             self.rng = np.random.default_rng(seed)
         mujoco.mj_resetData(self.model, self.data)
-        q0 = HOME_QPOS if qpos is None else np.asarray(qpos, dtype=np.float64)
+        default_q0 = (
+            HOME_QPOS
+            if self.scene_cfg.initial_qpos is None
+            else np.asarray(self.scene_cfg.initial_qpos, dtype=np.float64)
+        )
+        q0 = default_q0 if qpos is None else np.asarray(qpos, dtype=np.float64)
         self.data.qpos[:7] = q0
         self.data.qvel[:] = 0.0
         if self.scene_cfg.actuation_mode == "position":

@@ -12,9 +12,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Sequence
 
+import mujoco
 import numpy as np
 
-from controllers import BaseController, DiffIKController, TaskSpaceImpedanceController
+from controllers import (
+    BaseController,
+    DiffIKController,
+    TaskImpedanceConfig,
+    TaskSpaceImpedanceController,
+)
+from controllers.math_utils import quat_normalize, quat_rotate_z
 from envs import AssemblyEnv
 from envs.base_arm_env import Observation
 from eval.metrics import (
@@ -30,11 +37,20 @@ from policies import (
     AdmittanceDockingConfig,
     AdmittanceDockingPolicy,
     BasePolicy,
+    ForceDockingBase,
     SpiralSearchConfig,
     SpiralSearchPolicy,
+    TiltAndAlignConfig,
+    TiltAndAlignPolicy,
 )
 from policies.docking_common import WrenchSource
 from sim import (
+    HORIZONTAL_HOME_QPOS,
+    HORIZONTAL_SOCKET_POS,
+    HORIZONTAL_SOCKET_QUAT,
+    TILTED_30_HOME_QPOS,
+    TILTED_30_SOCKET_POS,
+    TILTED_30_SOCKET_QUAT,
     AssemblySceneConfig,
     InsertWorkpieceConfig,
     SensorNoiseConfig,
@@ -52,6 +68,7 @@ __all__ = [
     "QUICK_SCENARIO_NAMES",
     "ScenarioConfig",
     "generate_offsets",
+    "make_6dof_ladder",
     "make_difficulty_ladder",
     "resolve_scenarios",
     "select_representative_episode",
@@ -90,6 +107,12 @@ class ScenarioConfig:
     max_duration_s: float = 55.0
     success_depth_ratio: float = 0.95
     success_lateral_margin: float = 0.0005
+    nominal_socket_pos: tuple[float, float, float] | None = None
+    nominal_socket_quat: tuple[float, float, float, float] | None = None
+    initial_qpos: tuple[float, ...] | None = None
+    disable_arm_collisions: bool = True
+    offset_z_range: float = 0.0  # [m] uniform [-r, +r] axial perturbation along w
+    offset_tilt_range: float = 0.0  # [rad] uniform [-r, +r] per roll/pitch axis
 
 
 def _make_spiral_policy(
@@ -116,6 +139,39 @@ def _make_admittance_policy(
     )
 
 
+def _make_tilt_align_policy(
+    workpiece: InsertWorkpieceConfig, wrench_source: WrenchSource
+) -> BasePolicy:
+    return TiltAndAlignPolicy(
+        TiltAndAlignConfig(
+            peg_exposed_length=workpiece.exposed_length,
+            hole_depth=workpiece.hole_depth,
+            wrench_source=wrench_source,
+        )
+    )
+
+
+def _configure_policy_for_scenario(policy: BasePolicy, scenario: ScenarioConfig) -> None:
+    """Apply static scenario/workpiece/sensor-mode metadata without leaking ground-truth offsets."""
+    if not isinstance(policy, ForceDockingBase):
+        return
+    wp = scenario.workpiece
+    policy.cfg.expected_axial_uncertainty = float(scenario.offset_z_range)
+    policy.cfg.workpiece_symmetry = int(wp.symmetry)
+    hole = wp.hole
+    if hole.get("type") == "circle":
+        policy.cfg.peg_radius = max(0.001, float(hole["radius"]) - float(wp.clearance))
+    elif hole.get("type") == "rect":
+        policy.cfg.peg_radius = max(
+            0.001, 0.5 * min(float(hole["width"]), float(hole["height"])) - float(wp.clearance)
+        )
+    if scenario.noise_cfg is not None and (
+        scenario.noise_cfg.payload_mass_error_range > 0.0
+        or scenario.noise_cfg.payload_com_error_range > 0.0
+    ):
+        policy.cfg.tare_mode = "multi_pose_lsq"
+
+
 DEFAULT_POLICIES: dict[str, PolicySpec] = {
     "spiral": PolicySpec(
         name="spiral",
@@ -127,13 +183,34 @@ DEFAULT_POLICIES: dict[str, PolicySpec] = {
         label="Admittance",
         factory=_make_admittance_policy,
     ),
+    "tilt_align": PolicySpec(
+        name="tilt_align",
+        label="TiltAlign",
+        factory=_make_tilt_align_policy,
+    ),
 }
+
+def _make_impedance_se3_controller() -> BaseController:
+    return TaskSpaceImpedanceController(
+        TaskImpedanceConfig(
+            damping_mode="inertia_shaped",
+            use_active_rcc=True,
+            nullspace="dynamic",
+            joint_limit_avoidance_kp=5.0,
+        )
+    )
+
 
 DEFAULT_CONTROLLERS: dict[str, ControllerSpec] = {
     "impedance": ControllerSpec(
         name="impedance",
         label="Impedance",
         factory=TaskSpaceImpedanceController,
+    ),
+    "impedance_se3": ControllerSpec(
+        name="impedance_se3",
+        label="ImpedanceSE3",
+        factory=_make_impedance_se3_controller,
     ),
     "diff_ik": ControllerSpec(
         name="diff_ik",
@@ -231,15 +308,127 @@ def make_difficulty_ladder() -> list[ScenarioConfig]:
     ]
 
 
+def make_6dof_ladder() -> list[ScenarioConfig]:
+    """Build the 6-scenario Phase 5 SE(3) / 6-DoF spatial assembly benchmark suite."""
+    sensor_bias_noise = SensorNoiseConfig(
+        lpf_alpha=0.35,
+        force_noise_std=0.15,
+        torque_noise_std=0.002,
+        force_bias_range=0.25,
+        torque_bias_range=0.004,
+        bias_frame="sensor",
+    )
+    payload_err_noise = SensorNoiseConfig(
+        lpf_alpha=0.35,
+        force_noise_std=0.15,
+        torque_noise_std=0.002,
+        force_bias_range=0.25,
+        torque_bias_range=0.004,
+        bias_frame="sensor",
+        payload_mass_error_range=0.050,
+        payload_com_error_range=0.015,
+    )
+    horiz_q = tuple(float(v) for v in HORIZONTAL_HOME_QPOS)
+    tilted_q = tuple(float(v) for v in TILTED_30_HOME_QPOS)
+
+    return [
+        ScenarioConfig(
+            name="horizontal_rod",
+            description="Horizontal -X mouth=(0.55,0,0.55), 8 mm rod, ±5 mm uv, collisions ON",
+            workpiece=rod_insert(clearance=0.000507),
+            offset_xy_range=0.005,
+            offset_yaw_range=0.0,
+            noise_cfg=None,
+            wrench_source="ft",
+            nominal_socket_pos=HORIZONTAL_SOCKET_POS,
+            nominal_socket_quat=HORIZONTAL_SOCKET_QUAT,
+            initial_qpos=horiz_q,
+            disable_arm_collisions=False,
+        ),
+        ScenarioConfig(
+            name="tilted_30deg_rod",
+            description="Tilted 30° mouth=(0.50,0,0.30), 8 mm rod, ±5 mm uv, ±2 mm w",
+            workpiece=rod_insert(clearance=0.000507),
+            offset_xy_range=0.005,
+            offset_yaw_range=0.0,
+            offset_z_range=0.002,
+            noise_cfg=None,
+            wrench_source="ft",
+            nominal_socket_pos=TILTED_30_SOCKET_POS,
+            nominal_socket_quat=TILTED_30_SOCKET_QUAT,
+            initial_qpos=tilted_q,
+            disable_arm_collisions=False,
+        ),
+        ScenarioConfig(
+            name="rod_tilt_3deg",
+            description="Vertical 8 mm rod, ±4 mm uv, ±3° roll/pitch tilt",
+            workpiece=rod_insert(clearance=0.000507),
+            offset_xy_range=0.004,
+            offset_yaw_range=0.0,
+            offset_tilt_range=math.radians(3.0),
+            noise_cfg=None,
+            wrench_source="ft",
+        ),
+        ScenarioConfig(
+            name="rect_yaw_15deg",
+            description="Vertical 12x8 mm rect peg, ±4 mm uv, ±15° yaw",
+            workpiece=peg_insert_rect(
+                clearance=0.000507, socket_yaw_range=math.radians(15.0)
+            ),
+            offset_xy_range=0.004,
+            offset_yaw_range=math.radians(15.0),
+            noise_cfg=None,
+            wrench_source="ft",
+        ),
+        ScenarioConfig(
+            name="horizontal_payload_err",
+            description="Horizontal 8 mm rod, ±4 mm uv, ±2° tilt, flange bias + ±50g/15mm payload err",
+            workpiece=rod_insert(clearance=0.000507),
+            offset_xy_range=0.004,
+            offset_yaw_range=0.0,
+            offset_tilt_range=math.radians(2.0),
+            noise_cfg=payload_err_noise,
+            wrench_source="ft",
+            nominal_socket_pos=HORIZONTAL_SOCKET_POS,
+            nominal_socket_quat=HORIZONTAL_SOCKET_QUAT,
+            initial_qpos=horiz_q,
+            disable_arm_collisions=False,
+        ),
+        ScenarioConfig(
+            name="horizontal_rect_6dof",
+            description="Horizontal 12x8 mm rect, ±3.5 mm uv, ±1.5 mm w, ±2° tilt, ±10° yaw, noisy",
+            workpiece=peg_insert_rect(
+                clearance=0.000507, socket_yaw_range=math.radians(10.0)
+            ),
+            offset_xy_range=0.0035,
+            offset_yaw_range=math.radians(10.0),
+            offset_z_range=0.0015,
+            offset_tilt_range=math.radians(2.0),
+            noise_cfg=sensor_bias_noise,
+            wrench_source="ft",
+            nominal_socket_pos=HORIZONTAL_SOCKET_POS,
+            nominal_socket_quat=HORIZONTAL_SOCKET_QUAT,
+            initial_qpos=horiz_q,
+            disable_arm_collisions=False,
+        ),
+    ]
+
+
 def resolve_scenarios(selector: str) -> list[ScenarioConfig]:
-    """Resolve ``"ladder"``, ``"quick"``, or comma-separated scenario names."""
+    """Resolve ``"ladder"``, ``"quick"``, ``"6dof"``, ``"all"``, or comma-separated names."""
     ladder = make_difficulty_ladder()
-    by_name = {sc.name: sc for sc in ladder}
+    ladder_6dof = make_6dof_ladder()
+    all_scenarios = [*ladder, *ladder_6dof]
+    by_name = {sc.name: sc for sc in all_scenarios}
     key = selector.strip().lower()
     if key == "ladder":
         return ladder
     if key == "quick":
         return [by_name[name] for name in QUICK_SCENARIO_NAMES]
+    if key == "6dof":
+        return ladder_6dof
+    if key == "all":
+        return all_scenarios
 
     names = [part.strip() for part in selector.split(",") if part.strip()]
     if not names:
@@ -295,28 +484,43 @@ def generate_offsets(
     scenario: ScenarioConfig,
     num_episodes: int,
     seed: int,
-) -> list[tuple[float, float, float]]:
-    """Deterministically sample identical ``(dx, dy, dyaw)`` offsets for a scenario."""
+) -> list[tuple[float, ...]]:
+    """Deterministically sample identical 3-tuple or 6-tuple offsets for a scenario.
+
+    Returns 3-tuples ``(dx, dy, dyaw)`` when ``offset_z_range == 0`` and
+    ``offset_tilt_range == 0`` (preserving Phase 4 compatibility), and 6-tuples
+    ``(du, dv, dw, droll, dpitch, dyaw)`` otherwise.
+    """
     rng = np.random.default_rng(seed)
     xy_r = float(scenario.offset_xy_range)
     yaw_r = float(scenario.offset_yaw_range)
-    offsets: list[tuple[float, float, float]] = []
+    z_r = float(scenario.offset_z_range)
+    tilt_r = float(scenario.offset_tilt_range)
+    is_6dof = z_r > 0.0 or tilt_r > 0.0
+
+    offsets: list[tuple[float, ...]] = []
     for _ in range(int(num_episodes)):
-        dx = float(rng.uniform(-xy_r, xy_r)) if xy_r > 0.0 else 0.0
-        dy = float(rng.uniform(-xy_r, xy_r)) if xy_r > 0.0 else 0.0
+        du = float(rng.uniform(-xy_r, xy_r)) if xy_r > 0.0 else 0.0
+        dv = float(rng.uniform(-xy_r, xy_r)) if xy_r > 0.0 else 0.0
         dyaw = float(rng.uniform(-yaw_r, yaw_r)) if yaw_r > 0.0 else 0.0
-        offsets.append((dx, dy, dyaw))
+        if is_6dof:
+            dw = float(rng.uniform(-z_r, z_r)) if z_r > 0.0 else 0.0
+            droll = float(rng.uniform(-tilt_r, tilt_r)) if tilt_r > 0.0 else 0.0
+            dpitch = float(rng.uniform(-tilt_r, tilt_r)) if tilt_r > 0.0 else 0.0
+            offsets.append((du, dv, dw, droll, dpitch, dyaw))
+        else:
+            offsets.append((du, dv, dyaw))
     return offsets
 
 
 def select_representative_episode(
-    offsets: Sequence[tuple[float, float, float]],
+    offsets: Sequence[tuple[float, ...]],
     target_radius_mm: float = 3.5,
 ) -> int:
-    """Pick the episode index with radial XY offset closest to ``target_radius_mm`` (3-4 mm)."""
+    """Pick the episode index with tangent-plane radial offset closest to ``target_radius_mm``."""
     if not offsets:
         return 0
-    radii_mm = [math.hypot(dx, dy) * 1000.0 for dx, dy, _ in offsets]
+    radii_mm = [math.hypot(float(off[0]), float(off[1])) * 1000.0 for off in offsets]
     in_band = [i for i, r in enumerate(radii_mm) if 3.0 <= r <= 4.0]
     candidates = in_band if in_band else list(range(len(radii_mm)))
     return min(candidates, key=lambda i: abs(radii_mm[i] - target_radius_mm))
@@ -330,7 +534,7 @@ class BenchmarkReport:
     episodes: list[EpisodeRecord]
     traces: dict[tuple[str, str, str], EpisodeTrace]
     scenarios: list[ScenarioConfig]
-    trace_offsets_mm: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    trace_offsets_mm: dict[str, tuple[float, ...]] = field(default_factory=dict)
     trace_episode_indices: dict[str, int] = field(default_factory=dict)
     policy_labels: dict[str, str] = field(default_factory=dict)
     controller_labels: dict[str, str] = field(default_factory=dict)
@@ -465,12 +669,30 @@ class BenchmarkRunner:
         ctrl_spec: ControllerSpec,
         episode_idx: int,
         episode_seed: int,
-        offset: tuple[float, float, float],
+        offset: tuple[float, ...],
         record_trace: bool,
     ) -> tuple[EpisodeRecord, EpisodeTrace | None]:
+        if len(offset) == 6:
+            du, dv, dw, droll, dpitch, dyaw = (float(v) for v in offset)
+        elif len(offset) == 3:
+            du, dv, dyaw = (float(v) for v in offset)
+            dw = droll = dpitch = 0.0
+        else:
+            raise ValueError(f"offset must have length 3 or 6, got {len(offset)}.")
+
         obs = env.reset(offset=offset, seed=episode_seed)
         assert obs.nominal_hole_pos is not None
-        nominal_xy = obs.nominal_hole_pos[:2].copy()
+        nominal_pos = obs.nominal_hole_pos.copy()
+        nominal_quat = (
+            obs.nominal_hole_quat.copy() if obs.nominal_hole_quat is not None else None
+        )
+        if nominal_quat is not None and float(np.linalg.norm(nominal_quat)) > 1e-12:
+            qn = nominal_quat / float(np.linalg.norm(nominal_quat))
+            rot_flat = np.empty(9, dtype=np.float64)
+            mujoco.mju_quat2Mat(rot_flat, qn)
+            R_T = rot_flat.reshape(3, 3)
+        else:
+            R_T = np.eye(3, dtype=np.float64)
 
         # Strict no-vision contract: pass deep-copied Observation objects only.
         policy.reset(_clone_observation(obs))
@@ -487,6 +709,7 @@ class BenchmarkRunner:
         depths_mm: list[float] = []
         wrench_ft_list: list[np.ndarray] = []
         wrench_jac_list: list[np.ndarray] = []
+        wrench_task_list: list[np.ndarray] = []
         step_peak_500hz_list: list[float] = []
         states: list[str] = []
 
@@ -520,10 +743,18 @@ class BenchmarkRunner:
             state_label = str(getattr(policy, "state", "ACTIVE"))
             if record_trace:
                 times.append(float(obs.time))
-                xy_rel_mm.append((obs.tcp_pos[:2] - nominal_xy) * 1000.0)
+                # Task-frame tangent coordinates of the peg TIP (u_tip, v_tip); matches world XY when R_T = I and upright.
+                tip_pos = obs.tcp_pos + quat_rotate_z(
+                    quat_normalize(obs.tcp_quat), scenario.workpiece.exposed_length
+                )
+                p_rel_T = R_T.T @ (tip_pos - nominal_pos)
+                xy_rel_mm.append(p_rel_T[:2] * 1000.0)
                 depths_mm.append(float(info["insertion_depth"]) * 1000.0)
                 wrench_ft_list.append(obs.wrench_ft.copy())
                 wrench_jac_list.append(obs.wrench_jac.copy())
+                wrench_task_list.append(
+                    np.concatenate([R_T.T @ w[:3], R_T.T @ w[3:]])
+                )
                 step_peak_500hz_list.append(float(info["step_peak_contact_force"]))
                 states.append(state_label)
 
@@ -559,9 +790,9 @@ class BenchmarkRunner:
             wrench_source=scenario.wrench_source,
             episode_idx=episode_idx,
             seed=episode_seed,
-            offset_dx_mm=float(offset[0]) * 1000.0,
-            offset_dy_mm=float(offset[1]) * 1000.0,
-            offset_dyaw_deg=float(math.degrees(offset[2])),
+            offset_dx_mm=du * 1000.0,
+            offset_dy_mm=dv * 1000.0,
+            offset_dyaw_deg=float(math.degrees(dyaw)),
             success=False if nan_aborted else bool(info["is_inserted"]),
             timed_out=False if nan_aborted else (not terminated_early),
             docking_time_s=docking_time_s,
@@ -574,6 +805,11 @@ class BenchmarkRunner:
             steady_force_50hz_n=steady_50hz,
             peak_force_500hz_n=float(info["episode_peak_contact_force"]),
             peak_torque_50hz_nm=peak_torque_50hz,
+            offset_dz_mm=dw * 1000.0,
+            offset_droll_deg=float(math.degrees(droll)),
+            offset_dpitch_deg=float(math.degrees(dpitch)),
+            final_tilt_err_deg=float(math.degrees(info.get("tilt_error_rad", 0.0))),
+            illegal_collisions=int(info.get("illegal_collision_count", 0)),
         )
 
         trace: EpisodeTrace | None = None
@@ -586,6 +822,8 @@ class BenchmarkRunner:
                 wrench_jac=np.asarray(wrench_jac_list, dtype=np.float64).reshape(-1, 6),
                 step_peak_500hz=np.asarray(step_peak_500hz_list, dtype=np.float64),
                 states=states,
+                nominal_hole_quat=nominal_quat,
+                wrench_task=np.asarray(wrench_task_list, dtype=np.float64).reshape(-1, 6),
             )
         return record, trace
 
@@ -594,7 +832,7 @@ class BenchmarkRunner:
         all_episodes: list[EpisodeRecord] = []
         all_summaries: list[ScenarioSummary] = []
         all_traces: dict[tuple[str, str, str], EpisodeTrace] = {}
-        trace_offsets_mm: dict[str, tuple[float, float, float]] = {}
+        trace_offsets_mm: dict[str, tuple[float, ...]] = {}
         trace_episode_indices: dict[str, int] = {}
 
         policy_labels = {p.name: p.label for p in self.policies}
@@ -605,33 +843,60 @@ class BenchmarkRunner:
             rep_idx = select_representative_episode(offsets)
             rep_off = offsets[rep_idx]
             trace_episode_indices[sc.name] = rep_idx
-            trace_offsets_mm[sc.name] = (
-                rep_off[0] * 1000.0,
-                rep_off[1] * 1000.0,
-                math.degrees(rep_off[2]),
-            )
+            if len(rep_off) == 6:
+                trace_offsets_mm[sc.name] = (
+                    rep_off[0] * 1000.0,
+                    rep_off[1] * 1000.0,
+                    rep_off[2] * 1000.0,
+                    math.degrees(rep_off[3]),
+                    math.degrees(rep_off[4]),
+                    math.degrees(rep_off[5]),
+                )
+            else:
+                trace_offsets_mm[sc.name] = (
+                    rep_off[0] * 1000.0,
+                    rep_off[1] * 1000.0,
+                    math.degrees(rep_off[2]),
+                )
 
             if self.verbose:
+                if len(rep_off) == 6:
+                    off_str = (
+                        f"({rep_off[0] * 1000.0:+.2f}, {rep_off[1] * 1000.0:+.2f}, "
+                        f"{rep_off[2] * 1000.0:+.2f}) mm, "
+                        f"({math.degrees(rep_off[3]):+.1f}, {math.degrees(rep_off[4]):+.1f}, "
+                        f"{math.degrees(rep_off[5]):+.1f})°"
+                    )
+                else:
+                    off_str = f"({rep_off[0] * 1000.0:+.2f}, {rep_off[1] * 1000.0:+.2f}) mm"
                 print(
                     f"\n[{sc.name}] {sc.description} "
-                    f"({self.num_episodes} eps, trace=#{rep_idx} at "
-                    f"({rep_off[0] * 1000.0:+.2f}, {rep_off[1] * 1000.0:+.2f}) mm)"
+                    f"({self.num_episodes} eps, trace=#{rep_idx} at {off_str})"
                 )
 
             # Build one AssemblyEnv per controller per scenario and reuse it across policies.
             envs_by_ctrl: dict[str, AssemblyEnv] = {}
             for c_spec in self.controllers:
                 ctrl = c_spec.factory()
-                scene_cfg = AssemblySceneConfig(
-                    actuation_mode=ctrl.actuation_mode,
-                    workpiece=sc.workpiece,
-                )
+                scene_kwargs: dict[str, object] = {
+                    "actuation_mode": ctrl.actuation_mode,
+                    "workpiece": sc.workpiece,
+                    "disable_arm_collisions": sc.disable_arm_collisions,
+                    "initial_qpos": sc.initial_qpos,
+                }
+                if sc.nominal_socket_pos is not None:
+                    scene_kwargs["nominal_socket_pos"] = sc.nominal_socket_pos
+                if sc.nominal_socket_quat is not None:
+                    scene_kwargs["nominal_socket_quat"] = sc.nominal_socket_quat
+                scene_cfg = AssemblySceneConfig(**scene_kwargs)  # type: ignore[arg-type]
                 envs_by_ctrl[c_spec.name] = AssemblyEnv(
                     controller=ctrl,
                     scene_cfg=scene_cfg,
                     noise_cfg=sc.noise_cfg,
                     offset_xy_range=sc.offset_xy_range,
                     offset_yaw_range=sc.offset_yaw_range,
+                    offset_z_range=sc.offset_z_range,
+                    offset_tilt_range=sc.offset_tilt_range,
                     success_depth_ratio=sc.success_depth_ratio,
                     success_lateral_margin=sc.success_lateral_margin,
                     seed=self.seed,
@@ -641,6 +906,7 @@ class BenchmarkRunner:
                 for c_spec in self.controllers:
                     env = envs_by_ctrl[c_spec.name]
                     policy = p_spec.factory(sc.workpiece, sc.wrench_source)
+                    _configure_policy_for_scenario(policy, sc)
                     cell_records: list[EpisodeRecord] = []
 
                     for ep_idx, offset in enumerate(offsets):

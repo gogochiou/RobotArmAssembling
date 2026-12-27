@@ -135,6 +135,11 @@ class MultiWaypointTrajectory:
     def num_segments(self) -> int:
         return len(self._segments)
 
+    def segment_timing(self, segment_idx: int) -> tuple[float, float, float]:
+        """Return ``(t_start, t_move_end, t_end)`` [s] for segment ``segment_idx``."""
+        seg = self._segments[segment_idx]
+        return (seg.t_start, seg.t_move_end, seg.t_end)
+
     def sample(self, t: float) -> TrajectorySample:
         """Sample reference ``(pos, quat, vel)`` at time ``t`` [s]."""
         if t <= 0.0:

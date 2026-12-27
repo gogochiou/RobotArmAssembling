@@ -30,9 +30,14 @@ __all__ = ["plot_6d_ft_trace", "plot_difficulty_ladder"]
 
 _KNOWN_COMBO_STYLES: dict[str, tuple[str, str]] = {
     "Spiral · Impedance": ("#dc2626", "--"),
+    "Spiral · ImpedanceSE3": ("#b91c1c", "-"),
     "Spiral · DiffIK": ("#f97316", "-."),
     "Admittance · Impedance": ("#1d4ed8", "-"),
+    "Admittance · ImpedanceSE3": ("#2563eb", "-"),
     "Admittance · DiffIK": ("#15803d", "-"),
+    "TiltAlign · Impedance": ("#7c3aed", "--"),
+    "TiltAlign · ImpedanceSE3": ("#6d28d9", "-"),
+    "TiltAlign · DiffIK": ("#0891b2", "-."),
 }
 
 _FALLBACK_COLORS: tuple[str, ...] = (
@@ -54,6 +59,12 @@ _SCENARIO_SHORT_LABELS: dict[str, str] = {
     "rod_noisy_ft": "rod_noisy_ft\n(LPF+noise+bias)",
     "rod_jac_wrench": "rod_jac_wrench\n(wrench_jac)",
     "rect_peg_aligned": "rect_peg_aligned\n(12x8mm rect)",
+    "horizontal_rod": "horizontal_rod\n(-X, ±5mm uv)",
+    "tilted_30deg_rod": "tilted_30deg_rod\n(30°, ±5uv ±2w)",
+    "rod_tilt_3deg": "rod_tilt_3deg\n(±4uv, ±3° tilt)",
+    "rect_yaw_15deg": "rect_yaw_15deg\n(rect, ±15° yaw)",
+    "horizontal_payload_err": "horiz_payload_err\n(bias+±50g/15mm)",
+    "horizontal_rect_6dof": "horiz_rect_6dof\n(-X rect, 6-DoF)",
 }
 
 
@@ -66,7 +77,11 @@ def _combo_style(label: str, idx: int) -> tuple[str, str]:
     )
 
 
-def plot_difficulty_ladder(report: BenchmarkReport, out_path: Path) -> Path:
+def plot_difficulty_ladder(
+    report: BenchmarkReport,
+    out_path: Path,
+    title: str | None = None,
+) -> Path:
     """Save a 3-panel multi-scenario difficulty-ladder summary figure."""
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -341,8 +356,13 @@ def plot_difficulty_ladder(report: BenchmarkReport, out_path: Path) -> Path:
     )
 
     n_eps = report.summaries[0].num_episodes if report.summaries else 0
+    suptitle = (
+        title
+        if title is not None
+        else f"Phase 4 No-Vision Assembly Benchmark — Difficulty Ladder ({n_eps} Episodes / Cell)"
+    )
     fig.suptitle(
-        f"Phase 4 No-Vision Assembly Benchmark — Difficulty Ladder ({n_eps} Episodes / Cell)",
+        suptitle,
         fontsize=13.2,
         fontweight="bold",
         y=0.988,
@@ -446,16 +466,18 @@ def _draw_hole_contour(
 def plot_6d_ft_trace(
     traces_by_combo: Mapping[str, EpisodeTrace],
     scenario: ScenarioConfig,
-    offset_mm: tuple[float, float] | tuple[float, float, float],
+    offset_mm: tuple[float, ...],
     out_path: Path,
     featured_combo: str | None = None,
 ) -> Path:
-    """Save a 2x2 diagnostic plot (XY path, depth, 3D force, 3D torque) for one scenario.
+    """Save a 2x2 diagnostic plot (tangent path, depth, 3D force, 3D torque) for one scenario.
 
     Args:
         traces_by_combo: Mapping from display label to :class:`EpisodeTrace`.
         scenario: Scenario metadata (workpiece geometry, wrench source, success ratio).
-        offset_mm: Representative socket offset ``(dx_mm, dy_mm)`` or ``(dx_mm, dy_mm, dyaw_deg)``.
+        offset_mm: Representative socket offset as 2-tuple ``(dx_mm, dy_mm)``,
+            3-tuple ``(dx_mm, dy_mm, dyaw_deg)``, or 6-tuple
+            ``(du_mm, dv_mm, dw_mm, droll_deg, dpitch_deg, dyaw_deg)``.
         out_path: Destination PNG path.
         featured_combo: Optional combo label to display in the bottom 3D force/torque
             panels. When ``None``, selects the fastest successful (or deepest) combo.
@@ -471,9 +493,51 @@ def plot_6d_ft_trace(
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    ox = float(offset_mm[0])
-    oy = float(offset_mm[1])
-    dyaw_deg = float(offset_mm[2]) if len(offset_mm) >= 3 else 0.0
+    if len(offset_mm) == 2:
+        ox, oy = float(offset_mm[0]), float(offset_mm[1])
+        dz_mm = droll_deg = dpitch_deg = dyaw_deg = 0.0
+        offset_label = f"Offset = ({ox:+.2f}, {oy:+.2f}) mm"
+    elif len(offset_mm) == 3:
+        ox, oy, dyaw_deg = (
+            float(offset_mm[0]),
+            float(offset_mm[1]),
+            float(offset_mm[2]),
+        )
+        dz_mm = droll_deg = dpitch_deg = 0.0
+        if abs(dyaw_deg) > 1e-6:
+            offset_label = f"Offset = ({ox:+.2f}, {oy:+.2f}) mm, {dyaw_deg:+.1f}°"
+        else:
+            offset_label = f"Offset = ({ox:+.2f}, {oy:+.2f}) mm"
+    elif len(offset_mm) == 6:
+        ox, oy, dz_mm, droll_deg, dpitch_deg, dyaw_deg = (
+            float(v) for v in offset_mm
+        )
+        offset_label = (
+            f"Offset = ({ox:+.2f}, {oy:+.2f}, {dz_mm:+.2f}) mm, "
+            f"({droll_deg:+.1f}, {dpitch_deg:+.1f}, {dyaw_deg:+.1f})°"
+        )
+    else:
+        raise ValueError(
+            f"offset_mm must have length 2, 3, or 6, got {len(offset_mm)}."
+        )
+
+    if featured_combo is not None:
+        feat_label, feat_tr = featured_combo, traces_by_combo[featured_combo]
+    else:
+        hole_depth_mm_sel = float(scenario.workpiece.hole_depth) * 1000.0
+        feat_label, feat_tr = _select_featured_trace(
+            traces_by_combo, float(scenario.success_depth_ratio) * hole_depth_mm_sel
+        )
+
+    is_rotated_task_frame = False
+    if feat_tr.nominal_hole_quat is not None:
+        q_nom = np.asarray(feat_tr.nominal_hole_quat, dtype=np.float64).reshape(4)
+        q_norm = float(np.linalg.norm(q_nom))
+        if q_norm > 1e-12:
+            q_nom = q_nom / q_norm
+            # Any non-identity R_T (including pure Z-yaw) uses task-frame (u, v) and wrench_task.
+            is_rotated_task_frame = bool(abs(abs(float(q_nom[0])) - 1.0) > 1e-6)
+
     hole_depth_mm = float(scenario.workpiece.hole_depth) * 1000.0
     success_depth_mm = float(scenario.success_depth_ratio) * hole_depth_mm
 
@@ -559,9 +623,14 @@ def plot_6d_ft_trace(
     )
     ax_xy.set_aspect("equal", adjustable="datalim")
     ax_xy.autoscale_view()
-    ax_xy.set_xlabel("Relative TCP X [mm]")
-    ax_xy.set_ylabel("Relative TCP Y [mm]")
-    ax_xy.set_title(f"XY Search Trajectory · Offset = ({ox:+.2f}, {oy:+.2f}) mm")
+    if is_rotated_task_frame:
+        ax_xy.set_xlabel("Relative Tip u [mm]")
+        ax_xy.set_ylabel("Relative Tip v [mm]")
+        ax_xy.set_title(f"Tangent-Plane (u, v) Trajectory · {offset_label}")
+    else:
+        ax_xy.set_xlabel("Relative Tip X [mm]")
+        ax_xy.set_ylabel("Relative Tip Y [mm]")
+        ax_xy.set_title(f"XY Search Trajectory · {offset_label}")
     ax_xy.grid(True, alpha=0.3)
     ax_xy.legend(loc="upper left", fontsize=7.3, framealpha=0.93, ncol=2)
 
@@ -598,18 +667,29 @@ def plot_6d_ft_trace(
     # ------------------------------------------------------------------
     # Panel 3 & 4 (Bottom): 3D Contact Force & 3D Torque for Featured Combo
     # ------------------------------------------------------------------
-    if featured_combo is not None:
-        feat_label, feat_tr = featured_combo, traces_by_combo[featured_combo]
+    if (
+        is_rotated_task_frame
+        and feat_tr.wrench_task is not None
+        and feat_tr.wrench_task.shape == feat_tr.wrench_ft.shape
+    ):
+        wrench = feat_tr.wrench_task
+        f_labels = ("Fu", "Fv", "Fn")
+        t_labels = ("Tu", "Tv", "Tn")
+        f_title_prefix = "Task-Frame 3D Contact Force"
+        t_title_prefix = "Task-Frame 3D Contact Torque"
     else:
-        feat_label, feat_tr = _select_featured_trace(traces_by_combo, success_depth_mm)
-    wrench = feat_tr.wrench_jac if scenario.wrench_source == "jac" else feat_tr.wrench_ft
+        wrench = feat_tr.wrench_jac if scenario.wrench_source == "jac" else feat_tr.wrench_ft
+        f_labels = ("Fx", "Fy", "Fz")
+        t_labels = ("Tx", "Ty", "Tz")
+        f_title_prefix = "3D Contact Force"
+        t_title_prefix = "3D Contact Torque"
     t_arr = feat_tr.times
 
     ax_f = axes[1, 0]
     if t_arr.size > 0 and wrench.shape[0] == t_arr.size:
-        ax_f.plot(t_arr, wrench[:, 0], color="#dc2626", linewidth=1.45, alpha=0.9, label="Fx")
-        ax_f.plot(t_arr, wrench[:, 1], color="#16a34a", linewidth=1.45, alpha=0.9, label="Fy")
-        ax_f.plot(t_arr, wrench[:, 2], color="#2563eb", linewidth=1.85, alpha=0.95, label="Fz")
+        ax_f.plot(t_arr, wrench[:, 0], color="#dc2626", linewidth=1.45, alpha=0.9, label=f_labels[0])
+        ax_f.plot(t_arr, wrench[:, 1], color="#16a34a", linewidth=1.45, alpha=0.9, label=f_labels[1])
+        ax_f.plot(t_arr, wrench[:, 2], color="#2563eb", linewidth=1.85, alpha=0.95, label=f_labels[2])
         if feat_tr.step_peak_500hz.size == t_arr.size:
             pk500 = float(np.max(feat_tr.step_peak_500hz))
             ax_f.plot(
@@ -627,20 +707,20 @@ def plot_6d_ft_trace(
     ax_f.set_ylim(f_lo, max(f_hi, 16.4))
     ax_f.set_xlabel("Time [s]")
     ax_f.set_ylabel(f"Contact Force [N] ({scenario.wrench_source})")
-    ax_f.set_title(f"3D Contact Force — {feat_label}")
+    ax_f.set_title(f"{f_title_prefix} — {feat_label}")
     ax_f.grid(True, alpha=0.3)
     ax_f.legend(loc="upper right", fontsize=7.8, framealpha=0.92, ncol=2)
 
     ax_t = axes[1, 1]
     if t_arr.size > 0 and wrench.shape[0] == t_arr.size:
         torq_mnm = wrench[:, 3:6] * 1000.0
-        ax_t.plot(t_arr, torq_mnm[:, 0], color="#dc2626", linewidth=1.45, alpha=0.9, label="Tx")
-        ax_t.plot(t_arr, torq_mnm[:, 1], color="#16a34a", linewidth=1.45, alpha=0.9, label="Ty")
-        ax_t.plot(t_arr, torq_mnm[:, 2], color="#2563eb", linewidth=1.45, alpha=0.9, label="Tz")
+        ax_t.plot(t_arr, torq_mnm[:, 0], color="#dc2626", linewidth=1.45, alpha=0.9, label=t_labels[0])
+        ax_t.plot(t_arr, torq_mnm[:, 1], color="#16a34a", linewidth=1.45, alpha=0.9, label=t_labels[1])
+        ax_t.plot(t_arr, torq_mnm[:, 2], color="#2563eb", linewidth=1.45, alpha=0.9, label=t_labels[2])
     ax_t.axhline(0.0, color="#64748b", linewidth=0.7, alpha=0.6)
     ax_t.set_xlabel("Time [s]")
     ax_t.set_ylabel(f"Contact Torque [mN·m] ({scenario.wrench_source})")
-    ax_t.set_title(f"3D Contact Torque — {feat_label}")
+    ax_t.set_title(f"{t_title_prefix} — {feat_label}")
     ax_t.grid(True, alpha=0.3)
     ax_t.legend(loc="upper right", fontsize=8.0, framealpha=0.92, ncol=3)
 

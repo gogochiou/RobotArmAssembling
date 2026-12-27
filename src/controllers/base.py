@@ -32,6 +32,8 @@ class ActionCommand:
     joint_pos: np.ndarray | None = None  # (7,) target joint positions [rad]
     joint_vel: np.ndarray | None = None  # (7,) feedforward joint velocities [rad/s]
     torque: np.ndarray | None = None  # (7,) direct joint torques [N*m]
+    task_quat: np.ndarray | None = None  # (4,) task-frame quat (w, x, y, z) for stiffness/lock/leash
+    compliance_offset_local: np.ndarray | None = None  # (3,) TCP-local compliance center offset [m]
 
 
 class BaseController(ABC):

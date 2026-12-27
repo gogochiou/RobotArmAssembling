@@ -12,6 +12,7 @@ sites, and an ideal 6-axis wrist F/T sensor mounted at the flange body.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -19,7 +20,7 @@ from typing import Literal
 import mujoco
 import numpy as np
 
-from sim.workpieces import InsertWorkpieceConfig, rod_insert
+from sim.workpieces import InsertWorkpieceConfig, rod_insert, socket_origin_from_mouth
 
 ActuationMode = Literal["torque", "position"]
 
@@ -33,6 +34,48 @@ EFFORT_LIMITS = np.array([87.0, 87.0, 87.0, 87.0, 12.0, 12.0, 12.0], dtype=np.fl
 
 # Hand/flange pointing straight down, TCP ~0.45 m in front of the base (matches mjlab_assembly).
 HOME_QPOS = np.array([0.0, 0.15, 0.0, -2.45, 0.0, 2.6, 0.7854], dtype=np.float64)
+
+_DEFAULT_SOCKET_HEIGHT = 0.060  # [m] matches rod_insert() / peg_insert_rect()
+
+# IK-verified horizontal side-insertion pose (mouth facing -X, 4.0 cm hover, zero collisions).
+# At hover: sigma_min=0.1818, min_joint_margin=26.0 deg; across 64 6-DoF bottom corners:
+# sigma_min >= 0.1830, min_joint_margin >= 17.3 deg, ncon=0.
+HORIZONTAL_MOUTH_POS: tuple[float, float, float] = (0.55, 0.0, 0.55)
+HORIZONTAL_SOCKET_QUAT: tuple[float, float, float, float] = (
+    math.cos(-math.pi / 4.0),
+    0.0,
+    math.sin(-math.pi / 4.0),
+    0.0,
+)
+HORIZONTAL_SOCKET_POS: tuple[float, float, float] = tuple(
+    float(v)
+    for v in socket_origin_from_mouth(
+        HORIZONTAL_MOUTH_POS, HORIZONTAL_SOCKET_QUAT, _DEFAULT_SOCKET_HEIGHT
+    )
+)
+HORIZONTAL_HOME_QPOS = np.array(
+    [1.9951, 1.3099, -2.2156, -2.6150, 2.3795, 2.4068, -0.6826], dtype=np.float64
+)
+
+# IK-verified 30-deg tilted insertion pose (tilted toward robot, 4.0 cm hover, zero collisions).
+# At hover: sigma_min=0.1899, min_joint_margin=29.2 deg; across 32 6-DoF bottom corners:
+# sigma_min >= 0.1684, min_joint_margin >= 28.5 deg, ncon=0.
+TILTED_30_MOUTH_POS: tuple[float, float, float] = (0.50, 0.0, 0.30)
+TILTED_30_SOCKET_QUAT: tuple[float, float, float, float] = (
+    math.cos(-math.pi / 12.0),
+    0.0,
+    math.sin(-math.pi / 12.0),
+    0.0,
+)
+TILTED_30_SOCKET_POS: tuple[float, float, float] = tuple(
+    float(v)
+    for v in socket_origin_from_mouth(
+        TILTED_30_MOUTH_POS, TILTED_30_SOCKET_QUAT, _DEFAULT_SOCKET_HEIGHT
+    )
+)
+TILTED_30_HOME_QPOS = np.array(
+    [1.9282, 1.1179, -2.1118, -2.5629, 1.2718, 2.0610, -0.0541], dtype=np.float64
+)
 
 TCP_SITE = "tcp"
 FLANGE_SITE = "flange"
@@ -59,6 +102,13 @@ class PandaSceneConfig:
     ls_iterations: int = 20
     position_kp: tuple[float, ...] | None = None
     position_kv: tuple[float, ...] | None = None
+    initial_qpos: tuple[float, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if self.initial_qpos is not None and len(self.initial_qpos) != 7:
+            raise ValueError(
+                f"initial_qpos must have length 7, got {len(self.initial_qpos)}."
+            )
 
 
 def build_panda_spec(cfg: PandaSceneConfig | None = None) -> mujoco.MjSpec:
@@ -159,7 +209,7 @@ def build_panda_spec(cfg: PandaSceneConfig | None = None) -> mujoco.MjSpec:
             pos=[0.0, 0.0, 0.0],
             rgba=[0.93, 0.94, 0.96, 1.0],
             contype=0 if cfg.disable_arm_collisions else 1,
-            conaffinity=0 if cfg.disable_arm_collisions else 1,
+            conaffinity=0 if cfg.disable_arm_collisions else 3,
         )
 
     # Optional visual-only mocap target frame for live trajectory inspection.
@@ -213,14 +263,17 @@ def _compile_and_init_panda(
     spec: mujoco.MjSpec,
     cfg: PandaSceneConfig,
 ) -> tuple[mujoco.MjModel, mujoco.MjData]:
-    """Compile a Panda ``MjSpec`` and initialize state at ``HOME_QPOS``."""
+    """Compile a Panda ``MjSpec`` and initialize state at ``cfg.initial_qpos`` (or ``HOME_QPOS``)."""
     model = spec.compile()
     data = mujoco.MjData(model)
 
-    data.qpos[:7] = HOME_QPOS
+    q0 = HOME_QPOS if cfg.initial_qpos is None else np.asarray(cfg.initial_qpos, dtype=np.float64)
+    if q0.shape != (7,):
+        raise ValueError(f"initial_qpos must have shape (7,), got {q0.shape}.")
+    data.qpos[:7] = q0
     data.qvel[:] = 0.0
     if cfg.actuation_mode == "position":
-        data.ctrl[:7] = HOME_QPOS
+        data.ctrl[:7] = q0
     else:
         data.ctrl[:7] = 0.0
     mujoco.mj_forward(model, data)
@@ -253,6 +306,7 @@ class AssemblySceneConfig(PandaSceneConfig):
     add_target_mocap: bool = False
     workpiece: InsertWorkpieceConfig = field(default_factory=rod_insert)
     nominal_socket_pos: tuple[float, float, float] = (0.485, 0.0, 0.0005)
+    nominal_socket_quat: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
 
 
 def build_assembly_spec(cfg: AssemblySceneConfig | None = None) -> mujoco.MjSpec:
@@ -265,7 +319,11 @@ def build_assembly_spec(cfg: AssemblySceneConfig | None = None) -> mujoco.MjSpec
     spec = build_panda_spec(cfg)
     flange_body = "hand" if cfg.hand else "attachment"
     cfg.workpiece.attach_welded_peg(spec, tcp_offset=TCP_OFFSET, flange_body=flange_body)
-    cfg.workpiece.attach_socket_mocap(spec, nominal_pos=cfg.nominal_socket_pos)
+    cfg.workpiece.attach_socket_mocap(
+        spec,
+        nominal_pos=cfg.nominal_socket_pos,
+        nominal_quat=cfg.nominal_socket_quat,
+    )
     return spec
 
 

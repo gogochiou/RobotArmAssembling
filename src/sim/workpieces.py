@@ -35,14 +35,48 @@ ROLLING_FRICTION: float = 0.0001
 ROBOT_BITS: tuple[int, int] = (1, 1)
 PEG_BITS_WELDED: tuple[int, int] = (2, 2)
 SOCKET_BITS: tuple[int, int] = (2, 3)
+FIXTURE_BITS: tuple[int, int] = (1, 3)
 
 TIP_SITE: str = "tip"
 MOUTH_SITE: str = "mouth"
 SOCKET_BODY: str = "socket"
 PEG_BODY: str = "peg"
 ADAPTER_BODY: str = "adapter"
+FIXTURE_BACKING_GEOM: str = "wp_fixture_backing"
+FIXTURE_PILLAR_GEOM: str = "wp_fixture_pillar"
 
 _CURVED_SHAPES = frozenset({"circle", "stadium", "bezier"})
+_IDENTITY_QUAT: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
+_FIXTURE_STAND_CLEARANCE: float = 0.015  # [m] behind socket_base (>= 12 mm safety gap)
+_FIXTURE_BACKING_THICKNESS: float = 0.020  # [m]
+_FIXTURE_ELEVATION_THRESHOLD: float = 0.05  # [m] auto-enable stand when elevated above floor
+
+
+def _quat_to_mat(quat: tuple[float, float, float, float] | np.ndarray) -> np.ndarray:
+    """Normalize a ``(w, x, y, z)`` quaternion and convert it to a ``(3, 3)`` rotation matrix."""
+    q = np.asarray(quat, dtype=np.float64).reshape(4)
+    n = float(np.linalg.norm(q))
+    if n < 1e-12:
+        raise ValueError(f"Quaternion must be non-zero, got {quat}.")
+    q = q / n
+    rot_flat = np.empty(9, dtype=np.float64)
+    mujoco.mju_quat2Mat(rot_flat, q)
+    return rot_flat.reshape(3, 3)
+
+
+def socket_origin_from_mouth(
+    mouth_pos: tuple[float, float, float] | np.ndarray,
+    socket_quat: tuple[float, float, float, float] | np.ndarray,
+    socket_height: float,
+) -> np.ndarray:
+    """Compute ``socket_body`` base origin from desired ``mouth`` pose and ``socket_height``.
+
+    Returns ``p_mouth - R_socket @ [0, 0, socket_height]`` so rotating a socket
+    around its hole mouth keeps the mouth center fixed in world coordinates.
+    """
+    mouth = np.asarray(mouth_pos, dtype=np.float64).reshape(3)
+    R_socket = _quat_to_mat(socket_quat)
+    return mouth - R_socket @ np.array([0.0, 0.0, float(socket_height)], dtype=np.float64)
 
 
 @dataclass
@@ -325,24 +359,51 @@ class InsertWorkpieceConfig:
         self,
         spec: mujoco.MjSpec,
         nominal_pos: tuple[float, float, float] | np.ndarray = (0.485, 0.0, 0.0005),
+        nominal_quat: tuple[float, float, float, float] | np.ndarray = _IDENTITY_QUAT,
+        add_fixture_stand: bool | None = None,
     ) -> None:
         """Attach the socket as a mocap body ``"socket"`` under ``worldbody``.
 
-        Includes an optional pedestal raising the hole mouth to ``socket_height``
-        above ``nominal_pos[2]``, convex-decomposed hole walls + floor from ``mjfit``,
-        and the ``mouth`` site at the top center of the hole (``+z`` pointing up).
+        Includes a pedestal raising the hole mouth to ``socket_height`` above
+        ``nominal_pos[2]`` for vertical near-floor setups (legacy Phase 2 layout),
+        convex-decomposed hole walls + floor from ``mjfit``, and the ``mouth`` site
+        at the top center of the hole (local ``+z`` pointing outward).
+
+        For non-vertical or elevated sockets (or when ``add_fixture_stand=True``),
+        a static fixture support stand is attached directly to ``worldbody``
+        behind the socket base with >= 12 mm clearance so 6-DoF socket
+        perturbations never collide with the stand.
         """
         _, plate_geoms = self._extract_mjfit_geoms()
-        pos_list = [float(nominal_pos[0]), float(nominal_pos[1]), float(nominal_pos[2])]
+        pos_arr = np.asarray(nominal_pos, dtype=np.float64).reshape(3)
+        pos_list = [float(pos_arr[0]), float(pos_arr[1]), float(pos_arr[2])]
+
+        quat_arr = np.asarray(nominal_quat, dtype=np.float64).reshape(4)
+        quat_norm = float(np.linalg.norm(quat_arr))
+        if quat_norm < 1e-12:
+            raise ValueError(f"nominal_quat must be non-zero, got {nominal_quat}.")
+        quat_arr = quat_arr / quat_norm
+        quat_list = [float(quat_arr[0]), float(quat_arr[1]), float(quat_arr[2]), float(quat_arr[3])]
+
+        R_socket = _quat_to_mat(quat_arr)
+        z_axis = R_socket[:, 2]
+        is_vertical = bool(float(np.dot(z_axis, np.array([0.0, 0.0, 1.0]))) > 1.0 - 1e-6)
+        is_near_floor = bool(pos_arr[2] <= _FIXTURE_ELEVATION_THRESHOLD)
+
+        if add_fixture_stand is None:
+            use_fixture_stand = (not is_vertical) or (not is_near_floor)
+        else:
+            use_fixture_stand = bool(add_fixture_stand)
 
         socket_body = spec.worldbody.add_body(
             name=SOCKET_BODY,
             mocap=True,
             pos=pos_list,
+            quat=quat_list,
         )
 
         pedestal_height = float(self.socket_height) - (float(self.hole_depth) + float(self.hole_floor))
-        if pedestal_height > 1e-6:
+        if is_vertical and is_near_floor and pedestal_height > 1e-6:
             half_xy = 0.5 * float(self.socket_size)
             socket_body.add_geom(
                 name="wp_socket_pedestal",
@@ -357,6 +418,48 @@ class InsertWorkpieceConfig:
                 solref=list(SOLREF),
                 solimp=list(SOLIMP),
             )
+
+        # Static fixture support stand on worldbody (decoupled from mocap socket body).
+        if use_fixture_stand:
+            backing_half_xy = 0.5 * float(self.socket_size) + 0.015
+            backing_half_z = 0.5 * _FIXTURE_BACKING_THICKNESS
+            backing_center = pos_arr - (_FIXTURE_STAND_CLEARANCE + backing_half_z) * z_axis
+            spec.worldbody.add_geom(
+                name=FIXTURE_BACKING_GEOM,
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=[float(backing_center[0]), float(backing_center[1]), float(backing_center[2])],
+                quat=quat_list,
+                size=[backing_half_xy, backing_half_xy, backing_half_z],
+                rgba=[0.30, 0.34, 0.40, 1.0],
+                contype=FIXTURE_BITS[0],
+                conaffinity=FIXTURE_BITS[1],
+                condim=4,
+                friction=list(self.friction_triple),
+                solref=list(SOLREF),
+                solimp=list(SOLIMP),
+            )
+            # Vertical azimuth-symmetric pillar from floor (z=0) up to the backing plate.
+            pillar_half_x = backing_half_z
+            pillar_half_y = backing_half_z
+            # Estimate lowest safe z meeting the backing plate without poking out the front face.
+            if abs(float(z_axis[2])) < 0.2:
+                pillar_top_z = float(backing_center[2]) - backing_half_xy
+            else:
+                pillar_top_z = float(backing_center[2]) - 0.5 * backing_half_z
+            if pillar_top_z > 0.005:
+                spec.worldbody.add_geom(
+                    name=FIXTURE_PILLAR_GEOM,
+                    type=mujoco.mjtGeom.mjGEOM_BOX,
+                    pos=[float(backing_center[0]), float(backing_center[1]), 0.5 * pillar_top_z],
+                    size=[pillar_half_x, pillar_half_y, 0.5 * pillar_top_z],
+                    rgba=[0.26, 0.30, 0.36, 1.0],
+                    contype=FIXTURE_BITS[0],
+                    conaffinity=FIXTURE_BITS[1],
+                    condim=4,
+                    friction=list(self.friction_triple),
+                    solref=list(SOLREF),
+                    solimp=list(SOLIMP),
+                )
 
         # Plate body center in socket frame: mjfit plate spans [-hole_depth/2 - hole_floor, +hole_depth/2].
         plate_center_z = max(0.0, pedestal_height) + float(self.hole_floor) + 0.5 * float(self.hole_depth)
@@ -382,7 +485,7 @@ class InsertWorkpieceConfig:
                 solimp=list(SOLIMP),
             )
 
-        # Mouth site at the top center of the hole; +z points straight up out of the hole.
+        # Mouth site at the top center of the hole; local +z points outward from the hole.
         socket_body.add_site(
             name=MOUTH_SITE,
             pos=[0.0, 0.0, float(self.socket_height)],

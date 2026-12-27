@@ -32,12 +32,14 @@ class EpisodeTrace:
     """Full 50 Hz time-series recording of a single representative episode."""
 
     times: np.ndarray  # (N,) simulation timestamps [s]
-    xy_rel_mm: np.ndarray  # (N, 2) TCP XY relative to nominal hole mouth [mm]
+    xy_rel_mm: np.ndarray  # (N, 2) peg tip tangent-plane (u, v) relative to nominal mouth [mm]
     depths_mm: np.ndarray  # (N,) ground-truth insertion depth [mm]
     wrench_ft: np.ndarray  # (N, 6) wrist 6D F/T sensor reading [N, N*m]
     wrench_jac: np.ndarray  # (N, 6) Jacobian-estimated 6D wrench [N, N*m]
     step_peak_500hz: np.ndarray  # (N,) per-step 500 Hz true contact force peak [N]
     states: list[str]  # (N,) policy FSM state labels
+    nominal_hole_quat: np.ndarray | None = None  # (4,) nominal task-frame orientation (w, x, y, z)
+    wrench_task: np.ndarray | None = None  # (N, 6) selected wrench rotated into nominal Task Frame
 
 
 @dataclass
@@ -66,6 +68,11 @@ class EpisodeRecord:
     steady_force_50hz_n: float
     peak_force_500hz_n: float
     peak_torque_50hz_nm: float
+    offset_dz_mm: float = 0.0
+    offset_droll_deg: float = 0.0
+    offset_dpitch_deg: float = 0.0
+    final_tilt_err_deg: float = 0.0
+    illegal_collisions: int = 0
 
 
 @dataclass
