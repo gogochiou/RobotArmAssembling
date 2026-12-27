@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RobotArmAssembling — Phase 6：SE(3)-不變殘差強化學習與可變阻抗裝配實作計畫 (Rev 1.1)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
+    onload="renderMathInElement(document.body, {
+      delimiters: [
+        {left: '$$', right: '$$', display: true},
+        {left: '$', right: '$', display: false}
+      ],
+      throwOnError: false
+    });"></script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --surface-subtle: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-secondary: #475569;
+      --ink-muted: #64748b;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --green-border: #bbf7d0;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #be123c;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+      --violet: #6d28d9;
+      --violet-soft: #f5f3ff;
+      --violet-border: #ddd6fe;
+      --cyan: #0e7490;
+      --cyan-soft: #ecfeff;
+      --cyan-border: #a5f3fc;
+      --sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.75;
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container { max-width: 1180px; margin: 0 auto; padding: 40px 24px 84px; }
+
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--violet);
+      border-radius: 6px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+    }
+
+    .doc-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); margin-bottom: 10px; }
+    .lead { color: var(--ink-secondary); max-width: 960px; margin-bottom: 18px; }
+    .spec-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .spec-pill {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      padding: 4px 10px;
+      border-radius: 4px;
+    }
+    .spec-pill.highlight { background: var(--violet-soft); border-color: var(--violet-border); color: var(--violet); font-weight: 600; }
+    .spec-pill.verified { background: var(--green-soft); border-color: var(--green-border); color: var(--green); font-weight: 600; }
+
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      padding: 12px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 32px;
+      font-size: 13.5px;
+      position: sticky;
+      top: 12px;
+      z-index: 20;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    nav.toc a { color: var(--ink-secondary); text-decoration: none; font-weight: 500; }
+    nav.toc a:hover { color: var(--violet); text-decoration: underline; }
+
+    section { margin-bottom: 44px; scroll-margin-top: 72px; }
+    .section-header {
+      display: flex; align-items: baseline; gap: 10px;
+      margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    }
+    .section-num { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--violet); }
+    h2 { font-size: 20px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+    h3 { font-size: 15.5px; font-weight: 700; color: var(--ink); margin-bottom: 8px; }
+    h4 { font-size: 14px; font-weight: 700; color: var(--ink); margin: 16px 0 6px; }
+    p { color: var(--ink-secondary); margin-bottom: 10px; }
+    p:last-child { margin-bottom: 0; }
+
+    code {
+      font-family: var(--mono); font-size: 0.86em;
+      background: var(--surface-subtle); color: var(--ink);
+      padding: 1.5px 5px; border-radius: 3px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 20px 22px;
+    }
+    .card + .card { margin-top: 16px; }
+    .grid-2 .card + .card, .grid-3 .card + .card { margin-top: 0; }
+
+    .card-tag {
+      display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 3px; margin-bottom: 10px; border: 1px solid transparent;
+    }
+    .tag-blue { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .tag-green { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .tag-amber { background: var(--amber-soft); color: var(--amber); border-color: var(--amber-border); }
+    .tag-rose { background: var(--rose-soft); color: var(--rose); border-color: var(--rose-border); }
+    .tag-violet { background: var(--violet-soft); color: var(--violet); border-color: var(--violet-border); }
+    .tag-cyan { background: var(--cyan-soft); color: var(--cyan); border-color: var(--cyan-border); }
+    .tag-slate { background: var(--surface-subtle); color: var(--ink-secondary); border-color: var(--border); }
+
+    .callout {
+      border-radius: 6px; padding: 14px 18px; margin: 14px 0;
+      border: 1px solid var(--border); border-left-width: 4px; font-size: 14px;
+    }
+    .callout-info { background: var(--accent-soft); border-color: var(--accent-border); border-left-color: var(--accent); }
+    .callout-warn { background: var(--amber-soft); border-color: var(--amber-border); border-left-color: var(--amber); }
+    .callout-violet { background: var(--violet-soft); border-color: var(--violet-border); border-left-color: var(--violet); }
+    .callout-ok { background: var(--green-soft); border-color: var(--green-border); border-left-color: var(--green); }
+    .callout-danger { background: var(--rose-soft); border-color: var(--rose-border); border-left-color: var(--rose); }
+    .callout strong { color: var(--ink); }
+
+    .math-box {
+      background: #f8fafc; border: 1px solid var(--border); border-left: 3px solid var(--violet);
+      border-radius: 5px; padding: 14px 18px; margin: 12px 0; overflow-x: auto;
+    }
+    .math-box.revised { border-left-color: var(--green); }
+    .math-box .math-label {
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      color: var(--violet); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;
+    }
+    .math-box.revised .math-label { color: var(--green); }
+    .math-box .katex-display { margin: 6px 0; }
+
+    ul.clean { padding-left: 0; list-style: none; }
+    ul.clean li { position: relative; padding-left: 16px; color: var(--ink-secondary); margin-bottom: 6px; }
+    ul.clean li::before { content: "–"; position: absolute; left: 0; color: var(--ink-muted); }
+    ol.numbered { padding-left: 20px; color: var(--ink-secondary); }
+    ol.numbered li { margin-bottom: 7px; }
+
+    .table-wrap {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; overflow-x: auto; margin: 14px 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-subtle); font-weight: 600; color: var(--ink); font-size: 12.5px; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--ink-secondary); }
+
+    pre {
+      font-family: var(--mono); font-size: 12.5px; line-height: 1.6;
+      background: #0f172a; color: #e2e8f0;
+      padding: 16px 18px; border-radius: 6px; overflow-x: auto; margin: 10px 0;
+    }
+    pre .c { color: #94a3b8; }
+    pre .k { color: #93c5fd; }
+    pre .s { color: #86efac; }
+
+    .diagram-frame {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 20px; overflow-x: auto; margin: 14px 0;
+    }
+    .diagram-frame svg { display: block; width: 100%; min-width: 900px; height: auto; }
+    .diagram-frame svg text.svg-sans { font-family: var(--sans); }
+    .diagram-frame svg text.svg-mono { font-family: var(--mono); }
+    .diagram-caption {
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+      font-size: 13px; color: var(--ink-muted);
+    }
+
+    .subphase {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; margin-bottom: 24px; overflow: hidden;
+    }
+    .subphase-head {
+      padding: 16px 22px; background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    .subphase-title { display: flex; align-items: center; gap: 10px; }
+    .subphase-badge {
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+      padding: 3px 9px; border-radius: 4px; background: var(--violet); color: #ffffff;
+    }
+    .subphase-badge.b62 { background: var(--accent); }
+    .subphase-badge.b63 { background: var(--green); }
+    .subphase-body { padding: 20px 24px; }
+
+    .q-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+    .q-item {
+      background: var(--surface); border: 1px solid var(--border);
+      border-left: 4px solid var(--violet); border-radius: 6px; padding: 14px 18px;
+    }
+    .q-title { font-weight: 700; color: var(--ink); font-size: 14.5px; margin-bottom: 5px; }
+    .q-meta { font-family: var(--mono); font-size: 11px; color: var(--violet); margin-bottom: 4px; }
+
+    footer {
+      margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border);
+      font-size: 12.5px; color: var(--ink-muted);
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      header { padding: 22px 20px; }
+      nav.toc { position: static; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="doc-meta">Phase 6 Implementation Specification (Route A · Pure Force-Feedback) / Rev 1.1 (Reviewed &amp; MuJoCo-Stress-Tested) / 2026-12-27</div>
+      <h1>Phase 6：任務座標系 $\mathrm{SE}(3)$-不變殘差強化學習與可變阻抗裝配（Route A）</h1>
+      <p class="lead">
+        建立完全<strong>無視覺（No-Vision）</strong>、僅依賴本體覺與 6D 空間力旋量時序歷史的強化學習裝配策略：將<strong>殘差強化學習（Residual RL）</strong>、<strong>速率限制可變阻抗（Passive VICES）</strong>、<strong>力閾值條件化探索（FORGE）</strong>與<strong>非對稱 Actor-Critic（Asymmetric PPO）</strong>無縫接軌至 Phase 5 的 <code>TaskFrame</code> 與力矩阻抗控制器 <code>impedance_se3</code>（Exact Active RCC）之上。本版（Rev 1.1）已整合獨立 Subagent 對本機 MuJoCo 4.2.0 接觸衝擊、單步 Profiling 與獎勵漏洞實證審計後之全部 <strong>9 項 Must-Fix 修正</strong>。
+      </p>
+      <div class="spec-strip">
+        <span class="spec-pill highlight">Route A Only · Strictly No Vision</span>
+        <span class="spec-pill">Controller Scope: Torque Impedance (impedance_se3)</span>
+        <span class="spec-pill">Hardware: 20-Core CPU + RTX 3060 Ti (8 GB)</span>
+        <span class="spec-pill verified">Subagent Reviewed · 9 Must-Fixes Applied</span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="文件目錄">
+      <a href="#motivation">01 動機與核心設計哲學</a>
+      <a href="#architecture">02 系統總架構圖（訓練 vs. 部署）</a>
+      <a href="#rl-io">03 RL Input / Output 與網路架構圖</a>
+      <a href="#math">04 關鍵數學設計（已校驗與防弊）</a>
+      <a href="#subphases">05 三小階段實作計畫 (6.1 / 6.2 / 6.3)</a>
+      <a href="#experiments">06 泛化評測矩陣與消融實驗</a>
+      <a href="#review">07 Subagent 審查紀錄、已套用修正與待確認提問</a>
+    </nav>
+
+    <!-- ==================== Section 1 ==================== -->
+    <section id="motivation">
+      <div class="section-header">
+        <span class="section-num">01</span>
+        <h2>為何做 Phase 6（Route A）？從 Phase 5 實測結果出發</h2>
+      </div>
+
+      <p>
+        Phase 5 已透過 <code>TaskFrame</code> + <code>impedance_se3</code> 讓純力覺經典策略（<code>Admittance</code>、<code>Spiral</code>、<code>TiltAlign</code>）成功突破水平側插、30° 傾斜、$\pm 3^\circ$ 傾角與 $\pm 15^\circ$ 矩形 Yaw 偏差（<code>Admittance</code> 於 6 個 6-DoF 場景達 72/72 = 100%）。但實測數據同時揭示了<strong>啟發式規則方法的三大結構性天花板</strong>：
+      </p>
+
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-tag tag-amber">瓶頸 1 · 節拍太慢</span>
+          <h3>保守低速搜尋耗時 15–28 秒</h3>
+          <p>
+            為防止硬撞與卡阻，經典策略被迫以 $1.4\text{–}1.9\ \mathrm{mm/s}$ 慢速搜尋、$1.4\ \mathrm{mm/s}$ 倒角入孔；每回合平均 <strong>15–28 秒</strong>，遠慢於工業與 RL 精密裝配常見的 <strong>2–6 秒</strong>節拍。
+          </p>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-rose">瓶頸 2 · 單步力矩歧義與峰值力</span>
+          <h3>大傾角／無倒角衝擊力飆升</h3>
+          <p>
+            單時間步 CoP 無法區分「位置偏心」與「姿態傾斜」，亦無法預判尖銳無倒角孔緣；在 <code>rod_tilt_3deg</code> 與 <code>horizontal_rect_6dof</code> 中，500 Hz 峰值力仍偶爾衝上 <strong>19–37 N</strong>，且需為無倒角另外維護專用的 <code>TiltAlign</code> 狀態機。
+          </p>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-violet">瓶頸 3 · 手工狀態機與調參脆弱</span>
+          <h3>30+ 魔法門檻難以跨幾何擴充</h3>
+          <p>
+            經典策略依賴數十個手動參數（死區、退刀條件、螺旋間距、超時門檻），一旦摩擦係數、間隙（0.10 mm）或幾何形狀改變即須反覆調參；AI 策略可透過領域隨機化一次學會穩健的 6D 接觸策略。
+          </p>
+        </div>
+      </div>
+
+      <div class="callout callout-violet">
+        <strong>核心設計決策 1 — 平滑無狀態基底（<code>CompliantAxialBase</code>）取代複雜 FSM 基底：</strong><br>
+        將殘差 RL 疊在 5 態 FSM 上會引入隱藏計時器與狀態跳變，破壞 MDP 馬可夫性並與內部積分器互打。Phase 6 採<strong>平滑兩段式無狀態基底（<code>CompliantAxialBase</code>）</strong>：自由空間 <code>APPROACH</code> 與線上 <code>body_frame / multi_pose_lsq</code> 偏壓校正交由確定性 Phase 5 模組處理；進入接觸區後，基底僅提供<strong>未接觸溫和觸面（$1.5\ \mathrm{mm/s}$，實測觸面峰值 $&lt; 10\ \mathrm{N}$）＋入孔後平順推進（$4.5\ \mathrm{mm/s}$）</strong>與基準剛度 $K_{\text{base}, T}$；RL 擁有完整自由度學出高速找孔、傾角／Yaw 對齊、無倒角鉤入與動態變剛度。
+      </div>
+
+      <div class="callout callout-danger">
+        <strong>[Rev 1.1 實測修正] 核心設計決策 2 — 明確限定力矩阻抗控制器（<code>impedance_se3</code> / <code>impedance</code>）：</strong><br>
+        本機 MuJoCo 實測確認，位置伺服 <code>DiffIKController</code>（等效剛度 $\sim 50{,}000\ \mathrm{N/m}$）會忽略 <code>cmd.stiffness</code>，即使於 <code>a = 0</code>（$v_{\text{base}} = 4\ \mathrm{mm/s}, \ell_w = 3\ \mathrm{mm}$）即壓出 <strong>150.7 N</strong> 過載。因此 Phase 6 <code>RLResidualPolicy</code> 明確專注於<strong>力矩阻抗控制模式（<code>actuation_mode="torque"</code>）</strong>，若誤接位置伺服 <code>DiffIK</code> 將直接拋出明確 <code>ValueError</code> 防止不安全過載。
+      </div>
+    </section>
+
+    <!-- ==================== Section 2 ==================== -->
+    <section id="architecture">
+      <div class="section-header">
+        <span class="section-num">02</span>
+        <h2>系統總架構圖（訓練管線 vs. 零視覺部署管線）</h2>
+      </div>
+
+      <p>
+        本機實測硬體為 <strong>20 邏輯核心 CPU + RTX 3060 Ti (8 GB VRAM)</strong>。Profiling 顯示重接觸單步耗時 <code>3.31 ms</code> 中，<code>impedance_se3</code> 的 500 Hz 雙對角化重算竟占 <strong>53%（1.76 ms）</strong>，而 MuJoCo 物理引擎 <code>mj_step</code> 僅占 <strong>10%（0.34 ms）</strong>！透過向後相容之 <code>TaskImpedanceConfig.inertia_update_stride = 5</code>（預設仍為 <code>1</code>，不影響 Phase 1–5 任何測試）與 <code>AssemblyEnv</code> 單趟接觸迴圈合併，12–16 個 CPU <code>SubprocVecEnv</code> 並行吞吐可由未優化的 2,000–3,200 steps/s 翻倍至 <strong>5,000–7,000 steps/s</strong>，使 3M 步全課程訓練於 <strong>10–15 分鐘內</strong>在 RTX 3060 Ti 完成。
+      </p>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1120 630" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 6 SE(3)-不變殘差強化學習系統總架構圖">
+          <defs>
+            <marker id="a-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#6d28d9"/></marker>
+            <marker id="a-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#15803d"/></marker>
+          </defs>
+
+          <!-- Zone A: CPU Parallel Simulation Workers -->
+          <rect x="20" y="18" width="524" height="360" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+          <text x="36" y="40" class="svg-mono" font-size="11.2" font-weight="700" fill="#1d4ed8">CPU WORKERS · 12–16x SubprocVecEnv (Windows spawn · ~5k–7k steps/s)</text>
+
+          <!-- Domain Rand + Curriculum -->
+          <rect x="36" y="52" width="492" height="58" rx="5" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2"/>
+          <text x="50" y="73" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">DomainRandomizer + 4-Stage CurriculumScheduler</text>
+          <text x="50" y="94" class="svg-mono" font-size="9.8" fill="#475569">同步改寫 peg+socket μ∈[0.4,1.0] · MjModel 池 · 校正後殘差偏壓 · FORGE F_lim∈[8,18]N</text>
+
+          <!-- AssemblyGymEnv box -->
+          <rect x="36" y="124" width="492" height="118" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="50" y="145" class="svg-sans" font-size="13.2" font-weight="700" fill="#0f172a">AssemblyGymEnv (50 Hz · Hover-Start h~U[5,8.5]mm, max 300 steps)</text>
+
+          <rect x="50" y="156" width="224" height="74" rx="4" fill="#f8fafc" stroke="#cbd5e1"/>
+          <text x="60" y="175" class="svg-mono" font-size="10.6" font-weight="700" fill="#0f172a">AssemblyEnv + MuJoCo 4.2</text>
+          <text x="60" y="192" class="svg-mono" font-size="9.6" fill="#475569">• 500 Hz + 單趟接觸迴圈</text>
+          <text x="60" y="207" class="svg-mono" font-size="9.6" fill="#475569">• impedance_se3 (stride=5)</text>
+          <text x="60" y="222" class="svg-mono" font-size="9.6" fill="#475569">• 區分 terminated / truncated</text>
+
+          <rect x="288" y="156" width="226" height="74" rx="4" fill="#fff1f2" stroke="#fecdd3"/>
+          <text x="298" y="175" class="svg-mono" font-size="10.6" font-weight="700" fill="#be123c">AssemblyRewardCalculator</text>
+          <text x="298" y="192" class="svg-mono" font-size="9.6" fill="#881337">• 嚴格折現位勢差分 γΦ(s')-Φ(s)</text>
+          <text x="298" y="207" class="svg-mono" font-size="9.6" fill="#881337">• FORGE 500Hz 超力 + 平滑門控</text>
+          <text x="298" y="222" class="svg-mono" font-size="9.6" fill="#881337">• 固定 -c_time + R_succ 防刷分</text>
+
+          <!-- SE3 Obs Builder + Residual Action Adapter -->
+          <rect x="36" y="256" width="238" height="108" rx="5" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4"/>
+          <text x="48" y="276" class="svg-mono" font-size="10.8" font-weight="700" fill="#15803d">SE3ObservationBuilder</text>
+          <text x="48" y="294" class="svg-mono" font-size="9.6" fill="#166534">固定物理縮放 + clip(-5,5) (無 RMS)：</text>
+          <text x="48" y="310" class="svg-mono" font-size="9.6" fill="#166534">• state (44,) 含彈簧變形/有效剛度</text>
+          <text x="48" y="326" class="svg-mono" font-size="9.6" fill="#166534">• history (16×12) 無二次 LPF</text>
+          <text x="48" y="344" class="svg-mono" font-size="9.6" fill="#be123c">• critic_priv (24,) [僅訓練]</text>
+
+          <rect x="290" y="256" width="238" height="108" rx="5" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.4"/>
+          <text x="302" y="276" class="svg-mono" font-size="10.8" font-weight="700" fill="#b45309">ResidualActionAdapter</text>
+          <text x="302" y="294" class="svg-mono" font-size="9.6" fill="#92400e">• 兩段溫和基底 (1.5→4.5 mm/s)</text>
+          <text x="302" y="310" class="svg-mono" font-size="9.6" fill="#92400e">• 6D 殘差 + Leash + 安全工作盒</text>
+          <text x="302" y="326" class="svg-mono" font-size="9.6" fill="#92400e">• 4D VICES 對數剛度 LPF (被動)</text>
+          <text x="302" y="344" class="svg-mono" font-size="9.6" fill="#92400e">• Tip-Pivot → ActionCommand</text>
+
+          <!-- Zone B: GPU Training Loop (RTX 3060 Ti) -->
+          <rect x="598" y="18" width="502" height="360" rx="8" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5"/>
+          <text x="614" y="40" class="svg-mono" font-size="11.2" font-weight="700" fill="#6d28d9">GPU LEARNER · Pure PyTorch Asymmetric PPO (RTX 3060 Ti cu124/126)</text>
+
+          <!-- Rollout Buffer -->
+          <rect x="616" y="54" width="466" height="62" rx="5" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.3"/>
+          <text x="630" y="75" class="svg-sans" font-size="13" font-weight="700" fill="#0f172a">On-Policy Rollout Buffer（含 Truncated GAE Bootstrapping）</text>
+          <text x="630" y="96" class="svg-mono" font-size="9.8" fill="#475569">16×256 = 4,096 transitions/iter · 存未裁切 a_raw 算精確 log_prob · truncated 以 V(s_final) 接續</text>
+
+          <!-- Actor box -->
+          <rect x="616" y="132" width="224" height="146" rx="5" fill="#ffffff" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="628" y="153" class="svg-mono" font-size="11" font-weight="700" fill="#6d28d9">SE(3) Actor π_θ (部署保留)</text>
+          <text x="628" y="172" class="svg-mono" font-size="9.6" fill="#475569">• Input: state(44) + hist(16×12)</text>
+          <text x="628" y="188" class="svg-mono" font-size="9.6" fill="#475569">• Causal 1D-CNN → 64-d emb</text>
+          <text x="628" y="204" class="svg-mono" font-size="9.6" fill="#475569">• MLP [128, 128] (LayerNorm)</text>
+          <text x="628" y="220" class="svg-mono" font-size="9.6" fill="#475569">• Unbounded N(μ,σ²), gain=0.01</text>
+          <text x="628" y="236" class="svg-mono" font-size="9.6" fill="#475569">• init σ=0.22 (clip at env)</text>
+          <text x="628" y="256" class="svg-sans" font-size="10.2" fill="#15803d" font-weight="600">✓ 嚴格無視覺 · 嚴格 SE(3) 不變</text>
+          <text x="628" y="271" class="svg-mono" font-size="9.3" fill="#64748b">CPU 推論 &lt; 0.5 ms</text>
+
+          <!-- Critic box -->
+          <rect x="854" y="132" width="228" height="146" rx="5" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4" stroke-dasharray="5 3"/>
+          <text x="866" y="153" class="svg-mono" font-size="11" font-weight="700" fill="#be123c">Privileged Critic V_φ (訓練限定)</text>
+          <text x="866" y="172" class="svg-mono" font-size="9.6" fill="#881337">• 獨立歷史編碼 + state + priv(24)</text>
+          <text x="866" y="188" class="svg-mono" font-size="9.6" fill="#881337">• 吃真值 6-DoF 誤差、q、μ、c</text>
+          <text x="866" y="204" class="svg-mono" font-size="9.6" fill="#881337">• MLP [256, 256] → V(s)</text>
+          <text x="866" y="220" class="svg-mono" font-size="9.6" fill="#881337">• 零梯度回傳至 Actor 編碼器</text>
+          <text x="866" y="242" class="svg-sans" font-size="10.2" fill="#be123c" font-weight="600">✗ 部署時完全丟棄，零資訊洩漏</text>
+          <text x="866" y="262" class="svg-mono" font-size="9.3" fill="#881337">僅選用 Value/Return 歸一化</text>
+
+          <!-- PPO update -->
+          <rect x="616" y="292" width="466" height="72" rx="5" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.2"/>
+          <text x="630" y="313" class="svg-sans" font-size="12.6" font-weight="700" fill="#0f172a">主路徑：Zero-Init Curriculum PPO（另備可選 BC + Critic Warm-Up）</text>
+          <text x="630" y="332" class="svg-mono" font-size="9.6" fill="#475569">• 預設從零學出高速 3–6 s 節拍；若啟用 Phase 5 BC 暖啟動，必先凍結 Actor 預熱 Critic 10 iter</text>
+          <text x="630" y="349" class="svg-mono" font-size="9.6" fill="#475569">• Checkpoint (.pt) 僅存 actor_weights + action_cfg + obs_scales（免依賴特權 Critic）</text>
+
+          <!-- Zone C: Deployment & Zero-Shot Eval -->
+          <rect x="20" y="428" width="1080" height="182" rx="8" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+          <text x="36" y="451" class="svg-mono" font-size="11.5" font-weight="700" fill="#15803d">PHASE 6.3 DEPLOYMENT · ZERO-SHOT SE(3) CROSS-POSE EVALUATION (STRICT NO-VISION)</text>
+
+          <rect x="38" y="464" width="340" height="128" rx="5" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+          <text x="52" y="485" class="svg-sans" font-size="13.2" font-weight="700" fill="#0f172a">RLResidualPolicy(BasePolicy)</text>
+          <text x="52" y="503" class="svg-mono" font-size="9.6" fill="#475569">src/policies/rl_policy.py（支援 configure_for_scenario）</text>
+          <text x="52" y="522" class="svg-mono" font-size="9.6" fill="#166534">1. APPROACH (body_frame / multi_pose_lsq) → h=6mm</text>
+          <text x="52" y="539" class="svg-mono" font-size="9.6" fill="#166534">2. 交接瞬間清空 History → 50 Hz 確定性 Actor μ_θ</text>
+          <text x="52" y="556" class="svg-mono" font-size="9.6" fill="#166534">3. 無視覺 SEATED 自偵測（低力耐受 fn≥0.4N）</text>
+          <text x="52" y="573" class="svg-mono" font-size="9.6" fill="#be123c">4. 僅支援力矩阻抗控制 + Safety Shield 超力護欄</text>
+
+          <rect x="408" y="464" width="318" height="128" rx="5" fill="#ffffff" stroke="#16a34a" stroke-width="1.3"/>
+          <text x="422" y="485" class="svg-sans" font-size="13.2" font-weight="700" fill="#0f172a">BenchmarkRunner 無縫對比</text>
+          <text x="422" y="504" class="svg-mono" font-size="9.6" fill="#475569">make_rl_policy_spec(ckpt, F_lim)</text>
+          <text x="422" y="523" class="svg-mono" font-size="9.6" fill="#475569">• 同種子對比 Spiral / Admittance / TiltAlign</text>
+          <text x="422" y="540" class="svg-mono" font-size="9.6" fill="#475569">• EpisodeTrace 新增 stiffness 紀錄軌跡</text>
+          <text x="422" y="557" class="svg-mono" font-size="9.6" fill="#475569">• 洋紅 #be185d 專屬配色（不撞 TiltAlign 紫）</text>
+          <text x="422" y="574" class="svg-mono" font-size="9.6" fill="#475569">• 拆算 APPROACH/Tare 與純 RL_DOCK 耗時</text>
+
+          <rect x="756" y="464" width="326" height="128" rx="5" fill="#ffffff" stroke="#6d28d9" stroke-width="1.4"/>
+          <text x="770" y="485" class="svg-sans" font-size="13.2" font-weight="700" fill="#6d28d9">Zero-Shot 跨姿態泛化驗證</text>
+          <text x="770" y="505" class="svg-sans" font-size="11.2" fill="#0f172a" font-weight="600">僅在垂直孔座 (R_T = I) 訓練，零微調直測：</text>
+          <text x="770" y="524" class="svg-mono" font-size="9.6" fill="#475569">→ horizontal_rod / horizontal_rect_6dof</text>
+          <text x="770" y="541" class="svg-mono" font-size="9.6" fill="#475569">→ tilted_30deg_rod / horizontal_payload_err</text>
+          <text x="770" y="558" class="svg-mono" font-size="9.6" fill="#475569">→ rod_no_chamfer / rod_tight_01mm / tilt_3deg</text>
+          <text x="770" y="576" class="svg-mono" font-size="9.6" fill="#15803d" font-weight="600">目標：成功率 ≥90% · RL_DOCK 2–5 s · &lt;15 N</text>
+
+          <!-- Arrows -->
+          <line x1="544" y1="90" x2="612" y2="90" stroke="#15803d" stroke-width="2" marker-end="url(#a-g)"/>
+          <text x="548" y="81" class="svg-mono" font-size="9" fill="#15803d">obs,r,term,trunc</text>
+
+          <path d="M 616 208 L 570 208 L 570 308 L 532 308" fill="none" stroke="#6d28d9" stroke-width="2" marker-end="url(#a-v)"/>
+          <text x="546" y="300" class="svg-mono" font-size="9.2" fill="#6d28d9">a_t ∈ R^10</text>
+
+          <path d="M 728 364 L 728 400 L 208 400 L 208 460" fill="none" stroke="#6d28d9" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#a-v)"/>
+          <rect x="378" y="388" width="246" height="22" rx="3" fill="#ffffff" stroke="#ddd6fe"/>
+          <text x="501" y="403" text-anchor="middle" class="svg-mono" font-size="9.6" font-weight="600" fill="#6d28d9">Export Actor-Only Checkpoint (.pt)</text>
+
+          <line x1="378" y1="528" x2="404" y2="528" stroke="#15803d" stroke-width="2" marker-end="url(#a-g)"/>
+          <line x1="726" y1="528" x2="752" y2="528" stroke="#6d28d9" stroke-width="2" marker-end="url(#a-v)"/>
+        </svg>
+        <div class="diagram-caption">
+          圖 1：Phase 6（Rev 1.1）系統總架構圖。所有觀測固定物理縮放（無 <code>RunningMeanStd</code> 課程爆炸風險）、明確區分 <code>terminated / truncated</code>、且部署端透過 <code>configure_for_scenario</code> 無縫整合 Phase 5 <code>multi_pose_lsq</code> 與 <code>BenchmarkRunner</code>。
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 3 ==================== -->
+    <section id="rl-io">
+      <div class="section-header">
+        <span class="section-num">03</span>
+        <h2>RL Input / Output 完整張量規格與網路資料流圖（Rev 1.1）</h2>
+      </div>
+
+      <p>
+        <strong>[Rev 1.1 關鍵升級]</strong> 為使「積分殘差器＋濾波可變剛度（VICES）」嚴格滿足馬可夫性，Actor 瞬時狀態 $\mathbf{s}_t$ 補入了 <strong>6 維彈簧參考偏差 $\mathbf{e}_{\text{ref}}^T$</strong> 與 <strong>4 維當前有效濾波剛度 $\log(K_T / K_{\text{base}})$</strong>，升級為 <strong>44 維</strong>（仍 100% 無視覺、無關節角 $q$、嚴格 $\mathrm{SE}(3)$ 左不變）；同時 History $\mathbf{H}_t \in \mathbb{R}^{16\times 12}$ 吃無二次 LPF 的瞬時尖端力旋量與精確 $\mathrm{SO}(3)$ 群增量，徹底消除雙重濾波的 74 ms 撞牆延遲。
+      </p>
+
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1120 575" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 6 RL Input Output 與神經網路張量資料流圖 Rev 1.1">
+          <defs>
+            <marker id="io-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#6d28d9"/></marker>
+            <marker id="io-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#1d4ed8"/></marker>
+            <marker id="io-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#15803d"/></marker>
+            <marker id="io-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#b45309"/></marker>
+            <marker id="io-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#be123c"/></marker>
+          </defs>
+
+          <!-- Column 1: INPUTS -->
+          <text x="24" y="28" class="svg-mono" font-size="12" font-weight="700" fill="#15803d">1. RL INPUTS (固定縮放 · 全於 F_T)</text>
+
+          <!-- Branch 1: Instant State (44-d) -->
+          <rect x="20" y="42" width="292" height="232" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+          <text x="34" y="63" class="svg-mono" font-size="11.2" font-weight="700" fill="#15803d">Branch A · Instant State s_t (44-d)</text>
+          <text x="34" y="82" class="svg-mono" font-size="9.6" fill="#0f172a">• p_tip^T [u, v, w]               (3)</text>
+          <text x="34" y="98" class="svg-mono" font-size="9.6" fill="#0f172a">• [d_rel, is_contacted] (防誤鎖)  (2)</text>
+          <text x="34" y="114" class="svg-mono" font-size="9.6" fill="#0f172a">• e_r^T = log(R_T^T R_tip)^∨     (3)</text>
+          <text x="34" y="130" class="svg-mono" font-size="9.6" fill="#0f172a">• v_tip^T [lin(3), ang(3)]        (6)</text>
+          <text x="34" y="146" class="svg-mono" font-size="9.6" fill="#0f172a">• w_tip^T [fu,fv,fn,τu,τv,τn]     (6)</text>
+          <text x="34" y="162" class="svg-mono" font-size="9.6" fill="#0f172a">• τ_axial (插銷自身軸扭力矩)      (1)</text>
+          <text x="34" y="178" class="svg-mono" font-size="9.6" fill="#15803d" font-weight="700">• e_ref^T 彈簧參考偏差 [Δp,Δr]   (6)</text>
+          <text x="34" y="194" class="svg-mono" font-size="9.6" fill="#15803d" font-weight="700">• 濾波後有效對數剛度 log(K/K0)    (4)</text>
+          <text x="34" y="210" class="svg-mono" font-size="9.6" fill="#0f172a">• prev_action a_{t-1}            (10)</text>
+          <text x="34" y="226" class="svg-mono" font-size="9.6" fill="#1d4ed8">• FORGE F_limit (力安全條件)      (1)</text>
+          <text x="34" y="242" class="svg-mono" font-size="9.6" fill="#475569">• [hole_depth, is_non_circular]   (2)</text>
+          <text x="34" y="262" class="svg-sans" font-size="9.8" fill="#166534">合計 44-d · 嚴格馬可夫 · 零視覺洩漏</text>
+
+          <!-- Branch 2: Temporal History -->
+          <rect x="20" y="288" width="292" height="126" rx="6" fill="#ecfeff" stroke="#0e7490" stroke-width="1.5"/>
+          <text x="34" y="309" class="svg-mono" font-size="11.2" font-weight="700" fill="#0e7490">Branch B · Contact History H_t (16×12)</text>
+          <text x="34" y="328" class="svg-sans" font-size="10.8" fill="#155e75">過去 H=16 步（0.32 s @ 50 Hz，無二次 LPF）：</text>
+          <text x="34" y="347" class="svg-mono" font-size="9.6" fill="#0f172a">• w_tip^T(k)  6D 瞬時尖端力旋量   (6)</text>
+          <text x="34" y="363" class="svg-mono" font-size="9.6" fill="#0f172a">• Δp_tip^T(k) 3D 實際微位移       (3)</text>
+          <text x="34" y="379" class="svg-mono" font-size="9.6" fill="#0f172a">• Δe_r^T(k)   SO(3) 群旋轉增量    (3)</text>
+          <text x="34" y="401" class="svg-sans" font-size="10" fill="#0e7490" font-weight="600">→ 零 74ms 延遲，即時捕捉撞擊與楔緊瞬態</text>
+
+          <!-- Branch 3: Privileged Critic Only -->
+          <rect x="20" y="428" width="292" height="128" rx="6" fill="#fff1f2" stroke="#be123c" stroke-width="1.4" stroke-dasharray="5 3"/>
+          <text x="34" y="449" class="svg-mono" font-size="11" font-weight="700" fill="#be123c">Privileged Critic Only · p_t (24-d)</text>
+          <text x="34" y="468" class="svg-mono" font-size="9.5" fill="#881337">• 真值 tip_in_mouth [u,v,w]       (3)</text>
+          <text x="34" y="484" class="svg-mono" font-size="9.5" fill="#881337">• 真值姿態差 [dα, dβ, dγ_fold]    (3)</text>
+          <text x="34" y="500" class="svg-mono" font-size="9.5" fill="#881337">• 真值 6D socket_offset           (6)</text>
+          <text x="34" y="516" class="svg-mono" font-size="9.5" fill="#881337">• [μ, clearance, hole+peg_chamf]  (3)</text>
+          <text x="34" y="532" class="svg-mono" font-size="9.5" fill="#881337">• 500Hz F_pk + ncon + q(7)        (9)</text>
+
+          <!-- Column 2: NEURAL ARCHITECTURE -->
+          <text x="356" y="28" class="svg-mono" font-size="12" font-weight="700" fill="#6d28d9">2. TEMPORAL SE(3) ACTOR-CRITIC (~115K params)</text>
+
+          <!-- 1D CNN Encoder (Actor) -->
+          <rect x="356" y="288" width="182" height="118" rx="6" fill="#ffffff" stroke="#0e7490" stroke-width="1.5"/>
+          <text x="368" y="310" class="svg-mono" font-size="10.8" font-weight="700" fill="#0e7490">Actor 1D-CNN Enc.</text>
+          <text x="368" y="329" class="svg-mono" font-size="9.5" fill="#475569">Conv1d(12→32, k=3)</text>
+          <text x="368" y="345" class="svg-mono" font-size="9.5" fill="#475569">Conv1d(32→64, k=3, s=2)</text>
+          <text x="368" y="361" class="svg-mono" font-size="9.5" fill="#475569">Conv1d(64→64, k=3, s=2)</text>
+          <text x="368" y="377" class="svg-mono" font-size="9.5" fill="#475569">GlobalAvg+Last → Linear</text>
+          <text x="368" y="395" class="svg-mono" font-size="9.8" font-weight="700" fill="#0f172a">Output: h_emb (64-d)</text>
+
+          <!-- Concat + Actor Trunk -->
+          <rect x="572" y="96" width="218" height="186" rx="6" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="586" y="118" class="svg-mono" font-size="11.2" font-weight="700" fill="#6d28d9">Actor Policy Trunk</text>
+          <text x="586" y="138" class="svg-mono" font-size="9.6" fill="#475569">Concat [s_t(44), h_emb(64)]</text>
+          <text x="586" y="155" class="svg-mono" font-size="9.6" fill="#0f172a">→ 108-d + LayerNorm</text>
+          <text x="586" y="174" class="svg-mono" font-size="9.6" fill="#475569">Linear(108→128) + SiLU</text>
+          <text x="586" y="191" class="svg-mono" font-size="9.6" fill="#475569">Linear(128→128) + SiLU</text>
+          <rect x="586" y="206" width="190" height="62" rx="4" fill="#ffffff" stroke="#6d28d9" stroke-width="1.2"/>
+          <text x="596" y="224" class="svg-mono" font-size="9.8" font-weight="700" fill="#6d28d9">Unbounded Gaussian Head</text>
+          <text x="596" y="240" class="svg-mono" font-size="9.2" fill="#475569">ortho(gain=0.01), bias=0</text>
+          <text x="596" y="253" class="svg-mono" font-size="9.2" fill="#475569">a_raw~N(μ,σ²), init σ=0.22</text>
+          <text x="596" y="264" class="svg-mono" font-size="9" fill="#15803d">env 端 clip(-1,1) 無 atanh NaN</text>
+
+          <!-- Critic Trunk -->
+          <rect x="572" y="428" width="218" height="128" rx="6" fill="#fff1f2" stroke="#be123c" stroke-width="1.4" stroke-dasharray="5 3"/>
+          <text x="586" y="450" class="svg-mono" font-size="11.2" font-weight="700" fill="#be123c">Asymmetric Critic Trunk</text>
+          <text x="586" y="470" class="svg-mono" font-size="9.5" fill="#881337">Concat [s_t(44), h_c(64),</text>
+          <text x="586" y="485" class="svg-mono" font-size="9.5" fill="#881337">        p_t(24)] → 132-d</text>
+          <text x="586" y="504" class="svg-mono" font-size="9.5" fill="#881337">MLP [256, 256] (LN + SiLU)</text>
+          <text x="586" y="526" class="svg-mono" font-size="10.2" font-weight="700" fill="#be123c">→ Value V_φ(s) ∈ R^1</text>
+          <text x="586" y="544" class="svg-sans" font-size="9.6" fill="#9f1239">(獨立 1D-CNN，零梯度回傳 Actor)</text>
+
+          <!-- Column 3: OUTPUTS & CONTROL FUSION -->
+          <text x="826" y="28" class="svg-mono" font-size="12" font-weight="700" fill="#b45309">3. RL OUTPUT a_t (10-d) → CONTROL</text>
+
+          <!-- 3 Action Slices -->
+          <rect x="826" y="42" width="274" height="88" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+          <text x="840" y="63" class="svg-mono" font-size="10.8" font-weight="700" fill="#92400e">a[0:3] · 3D 殘差平移（安全縮緊）</text>
+          <text x="840" y="81" class="svg-mono" font-size="9.5" fill="#475569">• Δu, Δv ∈ [-0.55, +0.55] mm/step</text>
+          <text x="840" y="97" class="svg-mono" font-size="9.5" fill="#475569">• Δw     ∈ [-0.40, +0.40] mm/step</text>
+          <text x="840" y="114" class="svg-mono" font-size="9.3" fill="#b45309">+ 兩段基底 1.5→4.5 mm/s + 工作盒夾限</text>
+
+          <rect x="826" y="142" width="274" height="84" rx="6" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+          <text x="840" y="163" class="svg-mono" font-size="10.8" font-weight="700" fill="#92400e">a[3:6] · 3D 殘差旋轉 Δθ_res^T</text>
+          <text x="840" y="182" class="svg-mono" font-size="9.5" fill="#475569">• Δθ_u, Δθ_v ∈ [-0.4°, +0.4°]/step</text>
+          <text x="840" y="198" class="svg-mono" font-size="9.5" fill="#475569">• Δθ_n (Yaw) ∈ [-1.2°, +1.2°]/step</text>
+          <text x="840" y="214" class="svg-mono" font-size="9.3" fill="#b45309">Swing×Twist 積分 (夾限 ±8° / ±25°)</text>
+
+          <rect x="826" y="238" width="274" height="94" rx="6" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <text x="840" y="259" class="svg-mono" font-size="10.8" font-weight="700" fill="#1d4ed8">a[6:10] · 4D Passive VICES 剛度</text>
+          <text x="840" y="277" class="svg-mono" font-size="9.5" fill="#475569">• k_uv   ∈ [150, 1000] N/m</text>
+          <text x="840" y="293" class="svg-mono" font-size="9.5" fill="#475569">• k_n    ∈ [300, 1100] N/m</text>
+          <text x="840" y="309" class="svg-mono" font-size="9.5" fill="#475569">• k_tilt ∈ [18, 65], k_yaw ∈ [18, 55]</text>
+          <text x="840" y="324" class="svg-mono" font-size="9.2" fill="#15803d" font-weight="600">✓ 一階對數 LPF (α_K=0.30) 防止能量注入</text>
+
+          <!-- Final Command Box -->
+          <rect x="826" y="352" width="274" height="204" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+          <text x="840" y="375" class="svg-mono" font-size="11" font-weight="700" fill="#93c5fd">TaskFrame → ActionCommand</text>
+          <text x="840" y="397" class="svg-mono" font-size="9.5" fill="#e2e8f0">1. Tip-Ref Leash (ℓ_uv=3.5, ℓ_w=2.5mm)</text>
+          <text x="840" y="415" class="svg-mono" font-size="9.5" fill="#e2e8f0">2. Workspace 安全盒 (|u,v|≤12mm)</text>
+          <text x="840" y="433" class="svg-mono" font-size="9.5" fill="#e2e8f0">3. Tip-Pivot 反算 p_tcp^W, q_tcp^W</text>
+          <text x="840" y="451" class="svg-mono" font-size="9.5" fill="#86efac">4. task_quat = q_T (張量剛度對齊)</text>
+          <text x="840" y="469" class="svg-mono" font-size="9.5" fill="#86efac">5. compliance_offset = [0,0,L_exp]</text>
+          <line x1="840" y1="483" x2="1086" y2="483" stroke="#334155"/>
+          <text x="840" y="504" class="svg-mono" font-size="10.4" font-weight="700" fill="#fcd34d">→ impedance_se3 (500 Hz)</text>
+          <text x="840" y="523" class="svg-mono" font-size="9.3" fill="#cbd5e1">雙對角化慣量阻尼 (stride=5) + Active RCC</text>
+          <text x="840" y="541" class="svg-mono" font-size="9.3" fill="#fca5a5">✗ 限定力矩模式 (禁止直驅剛性 DiffIK)</text>
+
+          <!-- Arrows -->
+          <path d="M 312 150 L 568 150" fill="none" stroke="#15803d" stroke-width="2" marker-end="url(#io-g)"/>
+          <path d="M 312 150 L 334 150 L 334 456 L 568 456" fill="none" stroke="#15803d" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#io-g)"/>
+          <line x1="312" y1="348" x2="352" y2="348" stroke="#0e7490" stroke-width="2" marker-end="url(#io-b)"/>
+          <path d="M 538 348 L 554 348 L 554 202 L 568 202" fill="none" stroke="#0e7490" stroke-width="2" marker-end="url(#io-b)"/>
+          <path d="M 312 375 L 334 375 L 334 480 L 568 480" fill="none" stroke="#0e7490" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#io-b)"/>
+          <line x1="312" y1="504" x2="568" y2="504" stroke="#be123c" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#io-r)"/>
+          <path d="M 790 190 L 808 190 L 808 86 L 822 86" fill="none" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#io-v)"/>
+          <line x1="790" y1="190" x2="822" y2="190" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#io-v)"/>
+          <path d="M 790 190 L 808 190 L 808 284 L 822 284" fill="none" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#io-v)"/>
+          <line x1="963" y1="332" x2="963" y2="348" stroke="#b45309" stroke-width="2" marker-end="url(#io-a)"/>
+        </svg>
+        <div class="diagram-caption">
+          圖 2：Phase 6（Rev 1.1）RL Input / Output 張量流圖。Actor 輸入升級為 44 維瞬時狀態（補入 6D 彈簧偏差與 4D 有效濾波剛度）＋ $16\times 12$ 無二次 LPF 時序歷史；輸出經 Unbounded Gaussian、對數剛度 LPF 與安全工作盒送入力矩阻抗控制器。
+        </div>
+      </div>
+
+      <h3>3.1 RL Input（觀測空間）詳細維度表（總計 Actor <code>44-d + 16×12</code>，Critic 額外 <code>24-d</code>）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>所屬分支</th>
+              <th>特徵名稱</th>
+              <th>維度</th>
+              <th>數學定義與所屬座標系（嚴格固定縮放 + <code>clip(-5, 5)</code>）</th>
+              <th>縮放尺度 / 設計細節</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>相對名義孔口尖端位置 $\mathbf{p}_{\text{tip}}^T$</td>
+              <td><code>3</code></td>
+              <td>$R_T^T(\mathbf{p}_{\text{tip}}^W - \mathbf{p}_T) = [u_{\text{tip}}, v_{\text{tip}}, w_{\text{tip}}]^T$</td>
+              <td>$/\ [15, 15, 35]\ \mathrm{mm}$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>確定性觸面相對深度與接觸旗標</td>
+              <td><code>2</code></td>
+              <td>$[d_{\text{rel}}, \mathbb{I}_{\text{contacted}}]$：僅於 $w_{\text{tip}} &gt; -(\Delta w_{\max}+2\ \mathrm{mm})$ 且連續 2 步 $f_n &gt; 0.9\ \mathrm{N}$ 才鎖存 $w_{\text{contact}}$；直接入孔則設 $w_{\text{contact}} = 0$</td>
+              <td>$/\ 25\ \mathrm{mm}$ + $\{0, 1\}$；防直接掉孔誤鎖孔底與雜訊誤觸發</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>相對名義姿態旋轉向量 $\mathbf{e}_r^T$</td>
+              <td><code>3</code></td>
+              <td>$\log(R_T^T R_{\text{tip}})^\vee = R_T^T\,\mathrm{quat\_error\_rotvec}(\mathbf{q}_{\text{tip}}, \mathbf{q}_T)$（當前相對名義）</td>
+              <td>$/\ [0.15, 0.15, 0.35]\ \mathrm{rad}$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>尖端空間速度 $\mathbf{v}_{\text{tip}}^T$</td>
+              <td><code>6</code></td>
+              <td>$[R_T^T(\mathbf{v}_{\text{tcp}}^W + \boldsymbol{\omega}^W\times \mathbf{r}^W);\ R_T^T \boldsymbol{\omega}^W]$</td>
+              <td>$/\ [0.05\ \mathrm{m/s},\ 0.5\ \mathrm{rad/s}]$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>當前 6D 尖端外力旋量 $\mathbf{w}_{\text{tip}}^T$</td>
+              <td><code>6</code></td>
+              <td>扣除偏壓／重力殘差 → 瞬時遷移至尖端 → $R_T^T$ 旋轉（無二次 LPF）</td>
+              <td>$/\ [15,15,15]\ \mathrm{N},\ [0.25,0.25,0.15]\ \mathrm{N\cdot m}$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>插銷自身軸扭力矩 $\tau_{\text{axial}}$</td>
+              <td><code>1</code></td>
+              <td>$\hat{\mathbf{z}}_{\text{tip}}\cdot\boldsymbol{\tau}_{\text{tip}}^W$（<code>TaskFrame.peg_axial_torque</code>）</td>
+              <td>$/\ 0.15\ \mathrm{N\cdot m}$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · Markov [Rev 1.1]</span></td>
+              <td>6D 積分器彈簧參考偏差 $\mathbf{e}_{\text{ref}}^T$</td>
+              <td><code>6</code></td>
+              <td>$[\mathbf{p}_{\text{tip,ref}}^T - \mathbf{p}_{\text{tip}}^T\ (3);\ \log(R_{\text{tip}}^T R_{\text{tip,ref}})^\vee\ (3)]$</td>
+              <td>$/\ [4, 4, 3]\ \mathrm{mm},\ [0.15, 0.15, 0.35]\ \mathrm{rad}$；讓策略明確感知當前彈簧伸長量</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · Markov [Rev 1.1]</span></td>
+              <td>濾波後有效對數剛度比率</td>
+              <td><code>4</code></td>
+              <td>$\log(K_{\text{eff}}(t-1) / K_{\text{base}}) / \boldsymbol{\beta} \in [-1, 1]^4$</td>
+              <td>使 VICES 剛度低通濾波器維持嚴格馬可夫性</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Actor · State</span></td>
+              <td>前一步裁切動作 $\mathbf{a}_{t-1}$</td>
+              <td><code>10</code></td>
+              <td>$\mathrm{clip}(\mathbf{a}_{\text{raw}, t-1}, -1, 1) \in [-1, 1]^{10}$</td>
+              <td>使動作平滑懲罰滿足馬可夫性</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-blue" style="margin:0;">Actor · FORGE</span></td>
+              <td>安全接觸力上限 $F_{\text{limit}}$</td>
+              <td><code>1</code></td>
+              <td>每回合指定之最大允許 500 Hz 接觸力 [N]（訓練 $\mathcal{U}(8, 18)\ \mathrm{N}$）</td>
+              <td>$/\ 20.0\ \mathrm{N}$</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-slate" style="margin:0;">Actor · Meta</span></td>
+              <td>靜態任務幾何描述</td>
+              <td><code>2</code></td>
+              <td>$[H_{\text{hole}} / 0.05,\ \mathbb{I}(\text{symmetry} &gt; 0)]$</td>
+              <td>純設計圖靜態參數，零視覺洩漏</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-cyan" style="margin:0;">Actor · History</span></td>
+              <td>接觸交互時序窗口 $\mathbf{H}_t$</td>
+              <td><code>16×12</code></td>
+              <td>每步 $[\mathbf{w}_{\text{tip}}^T(k)\ (6),\ \Delta\mathbf{p}_{\text{tip}}^T(k)\ (3),\ R_T^T\mathrm{quat\_error\_rotvec}(q_{\text{tip}}(k), q_{\text{tip}}(k-1))\ (3)]$</td>
+              <td>採精確 $\mathrm{SO}(3)$ 群增量且無二次 LPF；交接時以當前靜止值清空</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">Critic Only</span></td>
+              <td>特權物理狀態 $\mathbf{p}_t$（僅訓練）</td>
+              <td><code>24</code></td>
+              <td>真值 <code>tip_in_mouth</code> (3)、真值姿態差 (3)、真值 6D 偏移 (6)、$[\mu, c, \text{peg\_chamf}+\text{hole\_chamf}]$ (3)、500 Hz 峰值力 + 接觸數 (2)、關節角 $q$ (7)</td>
+              <td>僅供 Asymmetric Critic，部署完全刪除</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3.2 RL Output（動作空間）詳細維度表（<code>10-d</code>，經 MuJoCo 衝擊實測校準）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>動作區間</th>
+              <th>符號</th>
+              <th>維度</th>
+              <th>Rev 1.1 實測校準縮放範圍（每 50 Hz 步，20 ms）</th>
+              <th>物理意義與安全保護機制</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>a[0:2]</code></td>
+              <td>$\Delta u_{\text{res}}, \Delta v_{\text{res}}$</td>
+              <td><code>2</code></td>
+              <td><strong>$\pm 0.55\ \mathrm{mm/step}$</strong>（最高切平面速 $27.5\ \mathrm{mm/s}$）</td>
+              <td>比 Phase 5 快 15× 且大幅降低撞擊動能；受 <code>leash_uv = 3.5 mm</code> 與 <code>|u,v| ≤ 12 mm</code> 夾限</td>
+            </tr>
+            <tr>
+              <td><code>a[2]</code></td>
+              <td>$\Delta w_{\text{res}}$</td>
+              <td><code>1</code></td>
+              <td><strong>$\pm 0.40\ \mathrm{mm/step}$</strong>（$\pm 20\ \mathrm{mm/s}$，疊加兩段基底 $1.5\to 4.5\ \mathrm{mm/s}$）</td>
+              <td>最快 1.5 s 完成 25 mm 推進且消除 82 N 暴撞風險；受 <code>leash_w = 2.5 mm</code> 與工作盒夾限</td>
+            </tr>
+            <tr>
+              <td><code>a[3:5]</code></td>
+              <td>$\Delta\theta_u, \Delta\theta_v$</td>
+              <td><code>2</code></td>
+              <td><strong>$\pm 0.4^\circ\text{/step}$</strong>（最高 $20^\circ\text{/s}$）</td>
+              <td>主動傾斜鉤入與貼合未知傾角；累積夾限 $\pm 8^\circ$</td>
+            </tr>
+            <tr>
+              <td><code>a[5]</code></td>
+              <td>$\Delta\theta_n$</td>
+              <td><code>1</code></td>
+              <td><strong>$\pm 1.2^\circ\text{/step}$</strong>（最高 $60^\circ\text{/s}$）</td>
+              <td>矩形／鍵槽高速 Yaw 對齊；累積夾限 $\pm 25^\circ$</td>
+            </tr>
+            <tr>
+              <td><code>a[6:10]</code></td>
+              <td>$s_{uv}, s_n, s_{\text{tilt}}, s_{\text{yaw}}$</td>
+              <td><code>4</code></td>
+              <td>$k_{uv}\in[150, 1000]$, $k_n\in[300, 1100]$, $k_{\text{tilt}}\in[18, 65]$, $k_{\text{yaw}}\in[18, 55]$</td>
+              <td><strong>Passive VICES</strong>：對數一階 LPF（$\alpha_K = 0.30$）防止單步剛度跳升注入彈性勢能</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== Section 4 ==================== -->
+    <section id="math">
+      <div class="section-header">
+        <span class="section-num">04</span>
+        <h2>核心數學設計（經對抗式 Reward Hacking 與物理實測校驗）</h2>
+      </div>
+
+      <!-- 4.1 -->
+      <div class="card">
+        <span class="card-tag tag-violet">4.1 數學保證：$\mathrm{SE}(3)$ 左不變性（本機實測誤差 $&lt; 6\times 10^{-7}$）</span>
+        <h3>為何「垂直訓練」能 Zero-Shot 泛化到水平與任意 3D 傾角？</h3>
+        <div class="math-box">
+          <div class="math-label">Exact SE(3) Left-Invariance of Task-Frame Observations &amp; Actions</div>
+          $$T_{T,\text{tip}}' = (g T_{WT})^{-1} (g T_{W,\text{tip}}) = T_{WT}^{-1} T_{W,\text{tip}} = T_{T,\text{tip}}, \qquad \mathbf{w}_{\text{tip}}'^{T} = (g R_T)^T (g \mathbf{w}_{\text{tip}}^W) = \mathbf{w}_{\text{tip}}^T$$
+          $$\Longrightarrow \quad \pi_\theta(\mathbf{o}'_t) \equiv \pi_\theta(\mathbf{o}_t) \quad \forall g \in \mathrm{SE}(3)$$
+        </div>
+        <p>
+          兩項真實世界對稱破缺已由 Phase 5 預先中和：(1) 手臂水平伸展之慣量各向異性 $\Lambda(q)$ 由 <code>impedance_se3</code> 雙對角化阻尼與 Exact Active RCC 吸收；(2) 重力與插入軸正交之靜態／姿態力矩由部署前 <code>body_frame</code>／<code>multi_pose_lsq</code> 扣除，訓練 Stage 3 僅需注入校正後殘差偏壓（$\pm 0.25\ \mathrm{N},\ \pm 5\ \mathrm{mN\cdot m}$）。
+        </p>
+      </div>
+
+      <!-- 4.2 -->
+      <div class="card">
+        <span class="card-tag tag-blue">4.2 兩段式安全基底、工作盒 Leash 與 Passive VICES 積分律 [Rev 1.1]</span>
+        <h3>確保 Zero-Init 觸面 $&lt; 10\ \mathrm{N}$、防止探索飄飛與剛度被動穩定</h3>
+        <div class="math-box revised">
+          <div class="math-label">Two-Stage Base + Box-Clamped Residual Integration + Filtered Log-Stiffness [Rev 1.1]</div>
+          $$v_{\text{base}}(t) = \begin{cases} 1.5\ \mathrm{mm/s} & \text{若 } d_{\text{rel}} &lt; 2.0\ \mathrm{mm}\ \text{（觸面／尋孔期，確保 } a=0 \text{ 峰值 } &lt; 10\ \mathrm{N}\text{）} \\ 4.5\ \mathrm{mm/s} & \text{若 } 2.0\ \mathrm{mm} \le d_{\text{rel}} &lt; 0.92 H_{\text{hole}}\ \text{（孔內推進期）} \\ 1.2\ \mathrm{mm/s} & \text{近孔底軟著陸期} \end{cases}$$
+          $$\mathbf{p}_{\text{cand}}^T = \mathbf{p}_{\text{tip, ref}}^T + \begin{bmatrix} \delta_{uv} a_0 \\ \delta_{uv} a_1 \\ -v_{\text{base}}\Delta t + \delta_w a_2 \end{bmatrix}, \qquad \mathbf{p}_{\text{leashed}}^T = \mathbf{p}_{\text{tip}}^T + \mathrm{clip}\!\left(\mathbf{p}_{\text{cand}}^T - \mathbf{p}_{\text{tip}}^T,\ \pm[\ell_{uv}, \ell_{uv}, \ell_w]\right)$$
+          $$\mathbf{p}_{\text{tip, ref}}^T \leftarrow \mathrm{clip}\!\left(\mathbf{p}_{\text{leashed}}^T,\ [-12,-12,-(H_{\text{hole}}+5)]\ \mathrm{mm},\ [+12,+12,+10]\ \mathrm{mm}\right)$$
+          $$\log K_{\text{eff}}(t) = (1-\alpha_K)\log K_{\text{eff}}(t-1) + \alpha_K \left(\log K_{\text{base}} + \boldsymbol{\beta} \odot \mathbf{a}_{6:10}\right), \qquad \alpha_K = 0.30$$
+        </div>
+        <p>
+          <strong>PPO 高斯動作頭規格 [Rev 1.1]</strong>：採 CleanRL / RSL-RL 標準 <strong>Unbounded Gaussian $\mathbf{a}_{\text{raw}} \sim \mathcal{N}(\boldsymbol{\mu}_\theta, \mathrm{diag}(\boldsymbol{\sigma}^2))$</strong>（末層正交初始化 `gain=0.01, bias=0`，初始 $\sigma = 0.22$），Rollout Buffer 存未裁切 $\mathbf{a}_{\text{raw}}$ 計算精確 $\log\pi$，僅於送入 <code>ResidualActionAdapter</code> 時裁切 $\mathbf{a}_t = \mathrm{clip}(\mathbf{a}_{\text{raw}}, -1, 1)$，杜絕 `tanh` 梯度飽和與 `atanh` NaN。
+        </p>
+      </div>
+
+      <!-- 4.3 -->
+      <div class="card">
+        <span class="card-tag tag-rose">4.3 嚴格防弊平穩獎勵函數與基準權重表 [Rev 1.1 全面重寫]</span>
+        <h3>根除 94% 懸停刷分、震盪刷分、矩形 Yaw 盲區與非平穩地平線</h3>
+        <div class="math-box revised">
+          <div class="math-label">Stationary, Anti-Hacking, Discounted Potential-Shaped FORGE Reward [Rev 1.1]</div>
+          $$\Phi(s) = \frac{1}{1 + (e_{\text{kp}}(s) / \sigma_{\text{kp}})^2} + 0.5\cdot\mathbb{I}(\text{sym}&gt;0)\frac{1}{1 + (\theta_{\text{yaw}}(s)/\sigma_{\text{yaw}})^2}$$
+          $$r_{\text{prog}}(t) = w_\Delta \left(\gamma \Phi(s_t) - \Phi(s_{t-1})\right) \qquad \text{（嚴格 Ng-Harada-Russell 位勢塑形，閉迴路刷分} \equiv 0\text{）}$$
+          $$r_{\text{dense}}(t) = \frac{w_{xy}}{1 + (e_{xy}/\sigma_{xy})^2} + w_{\text{depth}}\,\exp\!\left(-\frac{e_{xy}^2}{\sigma_{\text{gate}}^2}\right)\frac{d_{\text{true}}}{H_{\text{hole}}} + \frac{w_{\text{tilt}}}{1 + (\theta_{\text{tilt}}/\sigma_{\text{tilt}})^2} + \mathbb{I}(\text{sym}&gt;0)\frac{w_{\text{yaw}}}{1 + (\theta_{\text{yaw}}/\sigma_{\text{yaw}})^2}$$
+          $$r_{\text{force}}(t) = -w_{\text{peak}} \max\!\left(0,\ \frac{F_{500}(t) - F_{\text{limit}}}{F_{\text{limit}}}\right)^2 - w_{\text{rms}}\frac{\|\mathbf{f}_{\text{ext}}\|}{F_{\text{limit}}}$$
+          $$r_{\text{total}}(t) = r_{\text{prog}}(t) + r_{\text{dense}}(t) + r_{\text{force}}(t) - c_{\text{time}} - w_{\Delta a}\|\mathbf{a}_t - \mathbf{a}_{t-1}\|_2^2 - w_a\|\mathbf{a}_t\|_2^2 - w_{\text{coll}}\mathbb{I}(\Delta N_{\text{illegal}}&gt;0) + R_{\text{succ}}\,\mathbb{I}(\text{seated\_dwell})$$
+        </div>
+
+        <h4>量綱平衡預設權重表（單步密集上限 $r_{\text{dense,max}} = 1.50$，取 $\gamma = 0.99 \Rightarrow \frac{r_{\text{dense,max}}}{1-\gamma} = 150$，故取 $R_{\text{succ}} = 250 \gg 150$ 徹底杜絕懸停刷分！）</h4>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>權重／參數</th>
+                <th>建議預設值</th>
+                <th>設計檢算與物理依據</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>$w_\Delta,\ \sigma_{\text{kp}}$</td>
+                <td><code>30.0</code>, <code>15 mm</code></td>
+                <td>從懸停移至插底累積位勢增益約 $+25\text{–}30$，因乘上 $\gamma=0.99$ 徹底杜絕來回震盪刷分</td>
+              </tr>
+              <tr>
+                <td>$w_{xy},\ \sigma_{xy}$</td>
+                <td><code>0.35</code>, <code>3.0 mm</code></td>
+                <td>提供連續橫向對孔梯度</td>
+              </tr>
+              <tr>
+                <td>$w_{\text{depth}},\ \sigma_{\text{gate}}$</td>
+                <td><code>0.65</code>, <code>max(c+chamf, 1.5 mm)</code></td>
+                <td>平滑孔口門控（取代硬階梯），即使 0.1 mm 緊配與無倒角亦有平滑入孔梯度</td>
+              </tr>
+              <tr>
+                <td>$w_{\text{tilt}}, \sigma_{\text{tilt}}$ / $w_{\text{yaw}}, \sigma_{\text{yaw}}$</td>
+                <td><code>0.25, 3°</code> / <code>0.25, 8°</code></td>
+                <td>正面修補 <code>e_kp</code> 對矩形插銷 180° 對稱折疊 Yaw 的盲區</td>
+              </tr>
+              <tr>
+                <td>$w_{\text{peak}},\ w_{\text{rms}}$</td>
+                <td><code>3.0</code>, <code>0.08</code></td>
+                <td>$F_{500} = 2 F_{\text{limit}}$ 時單步重罰 $-3.0$；輕量 $w_{\text{rms}}=0.08$ 避免插底壓底力低於 <code>is_seated</code> 門檻</td>
+              </tr>
+              <tr>
+                <td>$c_{\text{time}},\ w_{\Delta a},\ w_a,\ w_{\text{coll}}$</td>
+                <td><code>0.06</code>, <code>0.05</code>, <code>0.005</code>, <code>5.0</code></td>
+                <td>固定時間懲罰取代非平穩 $(T_{\max}-t)/T_{\max}$，維持平穩 MDP 並激勵 2–5 秒快速插底</td>
+              </tr>
+              <tr>
+                <td>$R_{\text{succ}}$ + <strong>GAE Truncation</strong></td>
+                <td><code>250.0</code></td>
+                <td>實算：$t=80$ 插底折現回報比懸停 94% 到 $t=300$ 高出 $&gt; +100$；達 <code>max_steps=300</code> 時為 <code>truncated=True</code>，GAE <strong>強制以 $V_\phi(s_{\text{final}})$ Bootstrap</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 4.4 -->
+      <div class="card">
+        <span class="card-tag tag-green">4.4 四階段自動課程學習與 MuJoCo 領域隨機化規則 [Rev 1.1]</span>
+        <h3>由易至難自動晉級 + MuJoCo 4.2 In-Place 隨機化防坑條款</h3>
+        <div class="diagram-frame" style="padding:14px;">
+          <svg viewBox="0 0 1040 165" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="四階段課程學習到 Zero-Shot 跨姿態評測流程">
+            <defs>
+              <marker id="c-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#6d28d9"/></marker>
+              <marker id="c-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1 L8 5 L0 9 z" fill="#15803d"/></marker>
+            </defs>
+            <rect x="10" y="18" width="186" height="128" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4"/>
+            <text x="22" y="38" class="svg-mono" font-size="11" font-weight="700" fill="#1d4ed8">Stage 0 · 基礎對孔</text>
+            <text x="22" y="58" class="svg-mono" font-size="9.5" fill="#475569">• 垂直圓柱 (0.5mm, 有倒角)</text>
+            <text x="22" y="74" class="svg-mono" font-size="9.5" fill="#475569">• ±3mm uv, h~U[5,8.5]mm</text>
+            <text x="22" y="90" class="svg-mono" font-size="9.5" fill="#475569">• 理想 F/T, F_lim=15N</text>
+            <text x="22" y="114" class="svg-sans" font-size="10.2" fill="#1d4ed8" font-weight="600">晉級：近 100 局 ≥ 85%</text>
+            <text x="22" y="132" class="svg-mono" font-size="9.2" fill="#64748b">~0.3M steps (~1–2 min)</text>
+
+            <rect x="218" y="18" width="186" height="128" rx="6" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.4"/>
+            <text x="230" y="38" class="svg-mono" font-size="11" font-weight="700" fill="#6d28d9">Stage 1 · 6-DoF 圓柱</text>
+            <text x="230" y="58" class="svg-mono" font-size="9.5" fill="#475569">• ±5mm uv, ±2mm w</text>
+            <text x="230" y="74" class="svg-mono" font-size="9.5" fill="#475569">• ±3.5° 傾角 (α,β)</text>
+            <text x="230" y="90" class="svg-mono" font-size="9.5" fill="#475569">• 摩擦 μ∈[0.5, 0.95]</text>
+            <text x="230" y="114" class="svg-sans" font-size="10.2" fill="#6d28d9" font-weight="600">晉級：近 100 局 ≥ 85%</text>
+            <text x="230" y="132" class="svg-mono" font-size="9.2" fill="#64748b">~0.8M steps (~3–4 min)</text>
+
+            <rect x="426" y="18" width="186" height="128" rx="6" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.4"/>
+            <text x="438" y="38" class="svg-mono" font-size="11" font-weight="700" fill="#b45309">Stage 2 · 幾何＋無倒角</text>
+            <text x="438" y="58" class="svg-mono" font-size="9.5" fill="#475569">• 混訓圓柱＋矩形 (±15° Yaw)</text>
+            <text x="438" y="74" class="svg-mono" font-size="9.5" fill="#475569">• 含 0/0 無倒角＋0.2mm 緊配</text>
+            <text x="438" y="90" class="svg-mono" font-size="9.5" fill="#475569">• FORGE F_lim∈[10, 18]N</text>
+            <text x="438" y="114" class="svg-sans" font-size="10.2" fill="#b45309" font-weight="600">晉級：近 100 局 ≥ 85%</text>
+            <text x="438" y="132" class="svg-mono" font-size="9.2" fill="#64748b">~1.5M steps (~6–8 min)</text>
+
+            <rect x="634" y="18" width="186" height="128" rx="6" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4"/>
+            <text x="646" y="38" class="svg-mono" font-size="11" font-weight="700" fill="#be123c">Stage 3 · 全域隨機化</text>
+            <text x="646" y="58" class="svg-mono" font-size="9.5" fill="#475569">• 校正後殘差偏壓 + 雜訊</text>
+            <text x="646" y="74" class="svg-mono" font-size="9.5" fill="#475569">• 剛度倍率±15% / 0.1mm 緊配</text>
+            <text x="646" y="90" class="svg-mono" font-size="9.5" fill="#475569">• FORGE F_lim∈[8, 18]N</text>
+            <text x="646" y="114" class="svg-sans" font-size="10.2" fill="#be123c" font-weight="600">收斂：全混訓 ≥ 92%</text>
+            <text x="646" y="132" class="svg-mono" font-size="9.2" fill="#64748b">總計 ~3.0M (~12–18 min)</text>
+
+            <rect x="844" y="18" width="186" height="128" rx="6" fill="#f0fdf4" stroke="#15803d" stroke-width="1.8"/>
+            <text x="856" y="38" class="svg-mono" font-size="11" font-weight="700" fill="#15803d">Zero-Shot 3D 評測</text>
+            <text x="856" y="58" class="svg-sans" font-size="10.4" fill="#0f172a" font-weight="600">零微調直接部署於：</text>
+            <text x="856" y="76" class="svg-mono" font-size="9.5" fill="#166534">• horizontal_rod (90°)</text>
+            <text x="856" y="92" class="svg-mono" font-size="9.5" fill="#166534">• tilted_30deg_rod (30°)</text>
+            <text x="856" y="108" class="svg-mono" font-size="9.5" fill="#166534">• horizontal_rect_6dof</text>
+            <text x="856" y="124" class="svg-mono" font-size="9.5" fill="#166534">• horizontal_payload_err</text>
+
+            <line x1="196" y1="82" x2="214" y2="82" stroke="#6d28d9" stroke-width="2" marker-end="url(#c-v)"/>
+            <line x1="404" y1="82" x2="422" y2="82" stroke="#6d28d9" stroke-width="2" marker-end="url(#c-v)"/>
+            <line x1="612" y1="82" x2="630" y2="82" stroke="#6d28d9" stroke-width="2" marker-end="url(#c-v)"/>
+            <line x1="820" y1="82" x2="840" y2="82" stroke="#15803d" stroke-width="2.2" marker-end="url(#c-g)"/>
+          </svg>
+        </div>
+        <ul class="clean" style="margin-top:8px;">
+          <li><strong>MuJoCo 接觸摩擦同步規則</strong>：<code>DomainRandomizer</code> 須<strong>同時</strong>寫入 <code>peg</code>（2 geoms）與 <code>socket</code>/<code>socket_plate</code>（46 geoms）的 <code>model.geom_friction[:, 0]</code>（因 MuJoCo 採 <code>max(mu_1, mu_2)</code> 合併規則，只改單方無法降低摩擦！）。</li>
+          <li><strong>子行程建池與 <code>mj_setConst</code></strong>：每個 Windows <code>spawn</code> Worker 在子行程初始化時各自建立 <code>MjModel</code> 池（不透過 pickle 跨行程傳遞）；若擾動手臂連桿慣量須呼叫 <code>mujoco.mj_setConst(model, data)</code> 且不干擾 <code>SensorSuite</code> 工具重力扣除。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== Section 5 ==================== -->
+    <section id="subphases">
+      <div class="section-header">
+        <span class="section-num">05</span>
+        <h2>Phase 6 三小階段實作計畫（6.1 → 6.2 → 6.3）</h2>
+      </div>
+
+      <!-- Phase 6.1 -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge">PHASE 6.1</span>
+            <h3>Gymnasium RL 環境、$\mathrm{SE}(3)$ 觀測／動作層、防弊獎勵與效能加速</h3>
+          </div>
+          <span class="card-tag tag-violet" style="margin:0;">估計範圍：pyproject.toml / src/rl/ / 控制器微調 / tests/</span>
+        </div>
+        <div class="subphase-body">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>新增／修改檔案</th>
+                  <th>模組與職責</th>
+                  <th>Rev 1.1 實作規格</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>pyproject.toml</code></td>
+                  <td>可選 <code>rl</code> 依賴 + Windows CUDA index</td>
+                  <td>新增 <code>[project.optional-dependencies] rl = ["gymnasium&gt;=1.0", "torch&gt;=2.5", "tensorboard&gt;=2.18"]</code>，並透過 <code>[[tool.uv.index]]</code>（<code>pytorch-cu124</code>/<code>cu126</code>, <code>explicit = true</code>）與 <code>[tool.uv.sources]</code> 確保 Windows 裝到 CUDA 版 PyTorch（不加 <code>--extra rl</code> 時維持原輕量 CPU 環境）。</td>
+                </tr>
+                <tr>
+                  <td><code>src/controllers/task_impedance.py</code><br><code>src/envs/assembly_env.py</code></td>
+                  <td>低入侵 2× 效能加速（100% 向後相容）</td>
+                  <td>
+                    • <code>TaskImpedanceConfig</code> 新增 <code>inertia_update_stride: int = 1</code>（預設 <code>1</code>，Phase 1–5 行為零改變；RL 訓練傳 <code>5</code> 砍半 <code>compute_ctrl</code> 開銷）。<br>
+                    • <code>AssemblyEnv.step()</code> 將接觸力範數與非法碰撞計數合併為單趟 contact 迴圈，零精度損失提速 ~10–15%。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/rl/obs_builder.py</code></td>
+                  <td><code>SE3ObservationBuilder</code></td>
+                  <td>建構 <code>{"state": (44,), "history": (16, 12), "critic": (24,)}</code>：固定物理縮放 + <code>clip(-5, 5)</code>（停用 <code>RunningMeanStd</code>）、確定性 Contact Latch、精確 $\mathrm{SO}(3)$ 群歷史增量、無二次 LPF、<code>include_privileged=False</code> 零視覺部署模式。</td>
+                </tr>
+                <tr>
+                  <td><code>src/rl/residual_action.py</code></td>
+                  <td><code>ResidualActionAdapter</code> + <code>CompliantAxialBase</code></td>
+                  <td>兩段式溫和基底（$1.5\to 4.5\ \mathrm{mm/s}$）、校準後安全殘差幅度、尖端 Leash + 工作空間安全盒、對數剛度 LPF（$\alpha_K = 0.30$）、<code>base_mode</code> 消融開關、禁止搭配剛性 <code>DiffIK</code> 檢查。</td>
+                </tr>
+                <tr>
+                  <td><code>src/rl/rewards.py</code></td>
+                  <td><code>AssemblyRewardCalculator</code></td>
+                  <td>實作 Rev 1.1 式 (4.3) 折現位勢差分、平滑門控、矩形 Yaw 獎勵、FORGE 500 Hz 懲罰、固定時間懲罰與 $R_{\text{succ}}=250$。</td>
+                </tr>
+                <tr>
+                  <td><code>src/rl/domain_rand.py</code><br><code>src/rl/gym_env.py</code></td>
+                  <td><code>DomainRandomizer</code>、<code>CurriculumScheduler</code> 與 <code>AssemblyGymEnv</code></td>
+                  <td>同步改寫 <code>peg+socket</code> 摩擦、子行程 <code>MjModel</code> 池、隨機化 <code>hover_start</code> $h\sim\mathcal{U}(5.0, 8.5)\ \mathrm{mm}$、嚴格區分 <code>terminated / truncated</code>、Windows <code>spawn</code> 安全之 <code>make_vec_env()</code>。</td>
+                </tr>
+                <tr>
+                  <td><code>tests/test_phase6_1_rl_env.py</code></td>
+                  <td>嚴格單元與防弊測試</td>
+                  <td>
+                    <code>check_env</code>、垂直 vs. 水平 $\mathrm{SE}(3)$ 觀測不變性 ($&lt;10^{-4}$)、Zero-Action 零偏移插底且觸面 $&lt; 12\ \mathrm{N}$、<strong>防 94% 懸停刷分回歸測試</strong>（<code>G(seat@80) &gt; G(hover94%@300)</code>）、來回震盪位勢和 $\le 0$ 測試、矩形 Yaw 獎勵單調性測試、無視覺隔離與 4-worker 並行吞吐測試。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 6.2 -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge b62">PHASE 6.2</span>
+            <h3>純 PyTorch 非對稱 PPO 訓練管線、6D→10D 漸進驗證與課程收斂</h3>
+          </div>
+          <span class="card-tag tag-blue" style="margin:0;">估計範圍：src/rl/ / scripts/ / tests/</span>
+        </div>
+        <div class="subphase-body">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>新增檔案</th>
+                  <th>模組與職責</th>
+                  <th>Rev 1.1 實作規格</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>src/rl/networks.py</code></td>
+                  <td><code>TemporalSE3ActorCritic</code></td>
+                  <td>
+                    • 獨立 Actor 1D-CNN + Critic 1D-CNN（確保 Critic 梯度零污染 Actor 編碼器）。<br>
+                    • <strong>Unbounded Gaussian Actor Head</strong>（<code>ortho(gain=0.01), bias=0</code>, <code>init_sigma=0.22</code>，環境端裁切）。<br>
+                    • 僅對 Critic Return 可選用 PopArt / Value Normalization；Actor 採固定物理縮放，零課程漂移。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/rl/trainer.py</code><br><code>scripts/train_phase6_rl.py</code></td>
+                  <td><code>AsymmetricPPOTrainer</code> 與訓練 CLI</td>
+                  <td>
+                    • 實作精確 <strong>Truncated GAE Bootstrapping</strong>（<code>truncated=True</code> 時以 $V_\phi(\text{final\_obs})$ 接續）。<br>
+                    • 支援 <code>--action-mode {pose6d,vices10d}</code>（先以 6D 固定剛度快速驗證獎勵與收斂，再無縫切換 10D VICES）、<code>--curriculum-profile {rod_only,generalist}</code> 與 <code>--smoke</code>。<br>
+                    • 可選 <code>src/rl/demo_collector.py</code> BC 暖啟動（若啟用，強制先凍結 Actor 預熱 Critic 10 iter）。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>tests/test_phase6_2_trainer.py</code></td>
+                  <td>訓練與收斂單元測試</td>
+                  <td>前向／反向梯度隔離（Critic loss 對 Actor 參數梯度嚴格為 0）、Zero-Init 初始幅度、Truncation GAE 數學驗證、Checkpoint 儲存／載入精確重現 ($&lt;10^{-6}$)、CPU 推論 $&lt; 1.0\ \mathrm{ms}$、短程 Stage 0 PPO 回報與深度上升測試。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 6.3 -->
+      <div class="subphase">
+        <div class="subphase-head">
+          <div class="subphase-title">
+            <span class="subphase-badge b63">PHASE 6.3</span>
+            <h3><code>RLResidualPolicy</code> 無縫部署、Zero-Shot 跨姿態基準與消融</h3>
+          </div>
+          <span class="card-tag tag-green" style="margin:0;">估計範圍：src/policies/ / src/eval/ / scripts/ / tests/</span>
+        </div>
+        <div class="subphase-body">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>新增／修改檔案</th>
+                  <th>模組與職責</th>
+                  <th>Rev 1.1 實作規格</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>src/policies/rl_policy.py</code></td>
+                  <td><code>RLResidualPolicyConfig</code> &amp; <code>RLResidualPolicy(BasePolicy)</code></td>
+                  <td>
+                    • 狀態機：<code>APPROACH</code>（複用 Phase 5 <code>body_frame</code> / <code>multi_pose_lsq</code>，抵達 $h=6\ \mathrm{mm}$ 交接點並清空 History）→ <code>RL_DOCK</code>（確定性 $\mu_\theta$）→ <code>SEATED</code>（無視覺低力耐受判據：$d_{\text{est}}\ge 0.95 H \land |v_n|&lt;1\ \mathrm{mm/s} \land f_n\ge 0.4\ \mathrm{N}$ 連 4 步，或 $d_{\text{est}}\ge 0.97 H \land |v_n|&lt;0.5\ \mathrm{mm/s}$ 連 5 步；進入後鎖持姿態並以 1.5 N 穩態坐底）。<br>
+                    • 實作 <code>configure_for_scenario(scenario)</code> 讓 <code>BenchmarkRunner</code> 正確注入 <code>expected_axial_uncertainty</code> 與 <code>tare_mode="multi_pose_lsq"</code>。<br>
+                    • 內建 Safety Shield（極端超力／非有限值立即卸力退刀）與力矩控制器檢查。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>src/eval/runner.py</code><br><code>src/eval/metrics.py</code><br><code>src/eval/plotter.py</code></td>
+                  <td>無縫整合與 VICES 剛度視覺化</td>
+                  <td>
+                    • <code>runner.py</code>：<code>_configure_policy_for_scenario</code> 擴充呼叫 <code>policy.configure_for_scenario(sc)</code> 協議；新增 <code>make_rl_policy_spec(checkpoint_path, force_limit_n=14.0, label="RLResidual")</code> 閉包工廠，維持 <code>PolicySpec</code> 與未裝 <code>torch</code> 時 100% 相容。<br>
+                    • <code>metrics.py</code>：<code>EpisodeTrace</code> 新增可選預設欄位 <code>stiffness: np.ndarray | None = None</code>。<br>
+                    • <code>plotter.py</code>：為 <code>RLResidual</code> 配置高對比洋紅 <code>#be185d</code>（不與 <code>TiltAlign</code> 紫色撞色）並新增 <code>plot_rl_stiffness_trace()</code>。
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>scripts/run_phase6_eval.py</code><br><code>scripts/run_phase5_6dof.py</code><br><code>tests/test_phase6_3_deploy.py</code></td>
+                  <td>Zero-Shot 評測、互動檢視與驗收測試</td>
+                  <td>
+                    • 產出 <code>outputs/benchmark_phase6/</code>（拆分顯示 <code>APPROACH/Tare</code> 耗時與 <code>RL_DOCK</code> 純對接耗時），驗證「僅垂直訓練 → 水平／30°／無倒角／6-DoF 矩形 Zero-Shot」全面對比。<br>
+                    • 測試涵蓋無視覺隔離、無 <code>torch</code> 優雅降級、<code>is_seated</code> 低力觸發、Safety Shield、推論延遲與垂直→水平端到端整合。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 6 ==================== -->
+    <section id="experiments">
+      <div class="section-header">
+        <span class="section-num">06</span>
+        <h2>預期量化指標、Zero-Shot 泛化矩陣與消融實驗設計</h2>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <span class="card-tag tag-green">Phase 6 驗收目標（區分總耗時 vs. 純 RL_DOCK 耗時）</span>
+          <h3>核心效能突破指標（對比 Phase 5 最佳基線）</h3>
+          <div class="table-wrap" style="margin:8px 0 0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>評測場景（Zero-Shot = 僅垂直訓練）</th>
+                  <th>Phase 5 最佳基線</th>
+                  <th>Phase 6 RL 目標（純對接 / 總耗時）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>horizontal_rod</code>（Zero-Shot）</td>
+                  <td>100% · 17.9 s · 11.1 N</td>
+                  <td><strong>≥ 95% · 2–5 s (總 &lt; 6.5 s) · &lt; 15 N</strong></td>
+                </tr>
+                <tr>
+                  <td><code>tilted_30deg_rod</code>（Zero-Shot）</td>
+                  <td>100% · 14.2 s · 13.0 N</td>
+                  <td><strong>≥ 95% · 2–5 s (總 &lt; 6.5 s) · &lt; 15 N</strong></td>
+                </tr>
+                <tr>
+                  <td><code>rod_tilt_3deg</code></td>
+                  <td>100% · 17.9 s · 31.7 N pk</td>
+                  <td><strong>≥ 95% · 2–5 s (總 &lt; 6.5 s) · &lt; 18 N pk</strong></td>
+                </tr>
+                <tr>
+                  <td><code>rect_yaw_15deg</code></td>
+                  <td>100% · 15.0 s · 23.0 N pk</td>
+                  <td><strong>≥ 90% · 3–6 s (總 &lt; 7.5 s) · &lt; 18 N pk</strong></td>
+                </tr>
+                <tr>
+                  <td><code>rod_no_chamfer</code>（無倒角）</td>
+                  <td>TiltAlign 100% · ~25 s</td>
+                  <td><strong>單一策略 ≥ 90% · 3–6 s · &lt; 18 N pk</strong></td>
+                </tr>
+                <tr>
+                  <td><code>horizontal_payload_err</code>（含 3.9 s LSQ）</td>
+                  <td>100% · 21.2 s · 15.1 N pk</td>
+                  <td><strong>≥ 90% · 純對接 &lt; 5 s (總 &lt; 9 s) · 0 碰撞</strong></td>
+                </tr>
+                <tr>
+                  <td><code>horizontal_rect_6dof</code>（Zero-Shot）</td>
+                  <td>100% · 18.2 s · 19.4 N pk</td>
+                  <td><strong>≥ 85–95% · 3–7 s (總 &lt; 8.5 s) · 0 碰撞</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="card-tag tag-violet">4 項關鍵消融實驗（Ablation Matrix）</span>
+          <h3>驗證每個設計元件的真實貢獻</h3>
+          <ol class="numbered" style="margin-top:6px;">
+            <li><strong>時序歷史消融（$H=1$ vs. $H=16$ 1D-CNN）</strong>：驗證無時序歷史時，在 <code>rod_tilt_3deg</code> 與 <code>rod_no_chamfer</code> 上是否因「平移 vs. 傾角」歧義導致成功率與耗時顯著惡化。</li>
+            <li><strong>Passive VICES 可變阻抗消融（固定剛度 6D vs. 濾波變剛度 10D）</strong>：量測動態調軟側向／傾角剛度對降低 500 Hz 峰值接觸力與解卡時間的貢獻。</li>
+            <li><strong>FORGE 力上限條件化消融</strong>：同一訓練權重於部署切換 $F_{\text{limit}} \in \{10, 14, 18\}\ \mathrm{N}$，繪製實測 500 Hz 峰值力 vs. 對接時間 Pareto 曲線。</li>
+            <li><strong>零微調跨姿態泛化檢驗（Vertical-Only vs. Mixed-Pose Train）</strong>：量化純垂直訓練在水平 90° 與 30° 傾斜場景的 Zero-Shot 掉分幅度，驗證 <code>TaskFrame</code> + <code>impedance_se3</code> 組合之物理等變程度。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Section 7 ==================== -->
+    <section id="review">
+      <div class="section-header">
+        <span class="section-num">07</span>
+        <h2>Subagent 技術審查紀錄、已套用修正與待確認關鍵提問</h2>
+      </div>
+
+      <div class="callout callout-ok">
+        <strong>審查執行摘要（Reviewer: RL &amp; Robotics Plan Reviewer · MuJoCo 4.2.0 壓力實測）：</strong>
+        獨立審查 Subagent 逐行檢查了 Phase 5 全套核心程式並於本機 MuJoCo 4.2.0 實測單步吞吐 Profiling、接觸衝擊峰值力、64 極端角重置餘裕與 <code>DiffIK</code> 過載風險，共揪出 <strong>9 項 Must-Fix 關鍵缺陷</strong> 與 <strong>6 項 Should-Improve 強化建議</strong>；上述所有修正<strong>均已完整反映於本文件 Rev 1.1 之 Section 1–6</strong>。
+      </div>
+
+      <h3>7.1 已修正之 9 大 Must-Fix 審查項目一覽</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>編號</th>
+              <th>Rev 1.0 原設計盲點</th>
+              <th>本機 MuJoCo / 數學實證</th>
+              <th>Rev 1.1 修正方案</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-1</span></td>
+              <td>動作幅度過猛 + `v_base=4 mm/s` + 缺工作安全盒</td>
+              <td>實測 `a=0` 觸面即 **17.4–19.1 N**、`50 mm/s` 砸出 **82.7 N**、`init_sigma=0.35` 導致 4/5 局往空中飄走</td>
+              <td>改為兩段基底（1.5→4.5 mm/s）、縮緊 $\delta_{uv}=0.55,\ \delta_w=0.40\ \mathrm{mm/step}$、`init_sigma=0.22` 與任務空間安全盒</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-2</span></td>
+              <td>`s_t (34-d)` 未暴露積分器彈簧偏差與濾波剛度</td>
+              <td>在 VICES 下盲目調硬未知伸長量的彈簧，構成嚴重 POMDP 破口</td>
+              <td>補入 6D $\mathbf{e}_{\text{ref}}^T$ + 4D 有效對數剛度（`s_t → 44-d`），完全無視覺且嚴格馬可夫</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-3</span></td>
+              <td>VICES 50 Hz 剛度階躍注入彈性勢能</td>
+              <td>$\Delta E = \frac{1}{2}\mathbf{e}^T \Delta K \mathbf{e} &gt; 0$ 破壞被動性，在 0.1 mm 緊孔內易誘發彈跳</td>
+              <td>對數剛度採一階 LPF（$\alpha_K = 0.30$）速率限制</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-4</span></td>
+              <td>`RunningMeanStd` 於 Stage 2 課程切換爆炸</td>
+              <td>Stage 0–1 中 `is_non_circular=0` / `F_limit=15` 方差為 0，Stage 2 首次出現矩形即飆出 `+10,000`</td>
+              <td>停用觀測 `RunningMeanStd`，全採固定物理縮放 + `clip(-5, 5)`</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-5</span></td>
+              <td>4 大獎勵漏洞（94% 懸停刷分、缺 $\gamma$ 震盪、矩形 Yaw 盲區、缺 Truncated Bootstrap）</td>
+              <td>懸停 94% 220 步可賺 $89\times r_{\text{farm}}$；`p_top` 位於自身 z 軸對矩形自轉完全無感</td>
+              <td>設 $R_{\text{succ}}=250 + c_{\text{time}}=0.06$、嚴格 $\gamma\Phi(s_t)-\Phi(s_{t-1})$、補 <code>theta_yaw</code> 核獎勵與 <code>truncated</code> GAE Bootstrap（附權重表與防弊單元測試）</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-6</span></td>
+              <td>宣稱相容 `DiffIKController`</td>
+              <td>實測 `DiffIK` 於 `a=0` + `leash_w=3 mm` 直接壓出 **150.7 N** 過載</td>
+              <td>明確限定力矩阻抗控制模式（<code>impedance_se3</code>/<code>impedance</code>），誤接位置伺服主動報錯</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-7</span></td>
+              <td>`tanh` Squashed Gaussian 未明定 Jacobian 修正</td>
+              <td>PPO 重算 `atanh(a)` 於 $|a|\to 1$ 極易 NaN 或梯度飽和</td>
+              <td>改採 CleanRL / RSL-RL 標準 Unbounded Gaussian + env 端 `clip(-1, 1)`</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-8</span></td>
+              <td>Contact Latch、`is_seated` 與 `BenchmarkRunner` 整合斷裂</td>
+              <td>`runner.py:156` 跳過非 `ForceDockingBase`（遺失 `multi_pose_lsq`）；低壓底力會使 `is_seated` 卡死至 55 s</td>
+              <td>對齊確定性 Latch 與低力耐受 `is_seated`；`runner.py` 支援 `configure_for_scenario` 協議與 `make_rl_policy_spec` 閉包工廠</td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-rose" style="margin:0;">MF-9</span></td>
+              <td>`hover_start=4mm` 與部署 `8mm` 失配 + Windows `uv` CPU PyTorch 坑</td>
+              <td>`rect` 最壞角於 `4 mm` 僅剩 `0.77 mm` 餘裕；Windows `uv` 預設從 PyPI 裝 CPU-only `torch`</td>
+              <td>改為隨機 $h\sim\mathcal{U}(5.0, 8.5)\ \mathrm{mm}$、交接清空 History；`pyproject.toml` 明定 `explicit` CUDA index</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin-top: 24px;">7.2 開工 Phase 6.1 前請你拍板的 6 個關鍵設計提問（Open Questions）</h3>
+      <div class="q-list">
+        <div class="q-item">
+          <div class="q-meta">QUESTION 01 · 演算法路線（Phase 6.2）</div>
+          <div class="q-title">主訓練管線是否鎖定「純從零 Zero-Init Curriculum Asymmetric PPO」，而把 Phase 5 BC 暖啟動降為可選消融？</div>
+          <p><strong>推薦 A</strong>：以純從零 Zero-Init Curriculum Asymmetric PPO 為主軸（最乾淨、不受 Phase 5 18 s 慢節奏束縛、實作可控），BC 暖啟動（含 Critic Warm-up）列為可選擴充而非阻塞項；<strong>方案 B</strong>：改走 Off-policy SAC / RLPD 並從第一版就預載 Phase 5 示範軌跡。</p>
+        </div>
+
+        <div class="q-item">
+          <div class="q-meta">QUESTION 02 · 專才 vs. 通才訓練節奏（Phase 6.2）</div>
+          <div class="q-title">要一次直接混訓「圓柱＋矩形＋無倒角」全能通才模型，還是分兩步里程碑驗證？</div>
+          <p><strong>推薦 A（兩步里程碑，風險最低）</strong>：先用 ~8–10 分鐘訓出<strong>圓柱 6-DoF + 無倒角專才模型</strong>，立即可驗證 Zero-Shot 垂直→水平／30° 泛化與 3–5 s 節拍；驗通後再加開 <code>--curriculum-profile generalist</code> 混訓矩形件通才模型；<strong>方案 B</strong>：直接從頭跑 4 階段全幾何通才混訓。</p>
+        </div>
+
+        <div class="q-item">
+          <div class="q-meta">QUESTION 03 · 6D 固定剛度 vs. 10D Passive VICES 分步啟用（Phase 6.2）</div>
+          <div class="q-title">是否保留 10D VICES 為最終規格，但先用 6D 固定剛度（<code>--action-mode pose6d</code>）驗通 Stage 0–1 再解鎖 10D？</div>
+          <p><strong>推薦 A</strong>：先用 6D 固定剛度確認獎勵與接觸動力學完全健康，再解鎖 10D Passive VICES（對數 LPF），不僅除錯容易，也自然同步產出 Section 6 的 Ablation #2 數據；<strong>方案 B</strong>：從第一次訓練就直接全開 10D VICES。</p>
+        </div>
+
+        <div class="q-item">
+          <div class="q-meta">QUESTION 04 · 低入侵 2× 模擬加速優化（Phase 6.1）</div>
+          <div class="q-title">是否同意在 <code>TaskImpedanceConfig</code> 新增預設 <code>inertia_update_stride=1</code>（RL 設 <code>5</code>）並合併 <code>AssemblyEnv</code> 接觸迴圈？</div>
+          <p>本機 Profiling 實測 <code>compute_ctrl</code>（53%）+ 雙趟接觸迴圈（31%）占了 84% 耗時（<code>mj_step</code> 僅 10%）。<strong>推薦 A</strong>：加入預設 <code>stride=1</code>（100% 不改變 Phase 1–5 任何測試結果）並在 RL 訓練開啟 <code>stride=5</code>，讓 16-worker 吞吐翻倍至 5,000–7,000 steps/s；<strong>方案 B</strong>：完全不碰 Phase 5 既有檔案，接受 2,000–3,200 steps/s（3M 步約 20–30 分鐘）。</p>
+        </div>
+
+        <div class="q-item">
+          <div class="q-meta">QUESTION 05 · 訓練框架選擇（Phase 6.2）</div>
+          <div class="q-title">確認採「純 PyTorch 自寫精簡 Asymmetric PPO（~400 行）」，還是改用 Stable-Baselines3（SB3）？</div>
+          <p><strong>推薦 A（純 PyTorch）</strong>：原生支援 <code>Dict</code> 觀測、獨立 1D-CNN、Privileged Critic 梯度隔離、精確 Truncated GAE Bootstrap 與 4 階段課程動態切換，程式碼完全透明且零魔改黑盒；<strong>方案 B</strong>：導入 SB3（但原生不支援 Asymmetric Critic，需大量覆寫 <code>ActorCriticPolicy</code> 與 <code>RolloutBuffer</code>）。</p>
+        </div>
+
+        <div class="q-item">
+          <div class="q-meta">QUESTION 06 · Windows PyTorch CUDA 安裝方式（Phase 6.1）</div>
+          <div class="q-title">確認於 <code>pyproject.toml</code> 用 <code>uv</code> explicit CUDA index 配置 <code>[project.optional-dependencies] rl</code>？</div>
+          <p>本機為 RTX 3060 Ti (Driver 610.88) + Python 3.12 + NumPy 2.5.5。<strong>推薦 A</strong>：配置 <code>--extra rl</code> 搭配 PyTorch CUDA wheel（<code>cu124</code> 或 <code>cu126</code>），確保 GPU 訓練生效且不影響原本純 CPU <code>uv sync</code>；<strong>方案 B</strong>：先用純 CPU PyTorch（小模型 115K params 其實 CPU 更新也僅需數秒/iter，但 GPU 仍快 3–5×）。</p>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <span>RobotArmAssembling · Phase 6 Technical Implementation Plan (Route A · Rev 1.1 · Reviewed)</span>
+      <span>Empirically Verified on MuJoCo 4.2.0 + 20-Core CPU + RTX 3060 Ti · Ready for Decision Lock</span>
+    </footer>
+  </div>
+</body>
+</html>
