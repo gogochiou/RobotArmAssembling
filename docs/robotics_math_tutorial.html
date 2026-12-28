@@ -1,0 +1,2471 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>從零開始看懂機械手臂裝配數學 — RobotArmAssembling 圖解完全教程 (v2)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
+    onload="renderMathInElement(document.body, {
+      delimiters: [
+        {left: '$$', right: '$$', display: true},
+        {left: '$', right: '$', display: false}
+      ],
+      throwOnError: false
+    });"></script>
+  <style>
+    :root {
+      --bg: #faf9f6;
+      --surface: #ffffff;
+      --surface-soft: #f4f2ec;
+      --surface-code: #f8fafc;
+      --border: #e5e2d9;
+      --border-strong: #cfc9bc;
+      --ink: #1e293b;
+      --ink-soft: #475569;
+      --ink-muted: #64748b;
+
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --blue-border: #bfdbfe;
+
+      --teal: #0f766e;
+      --teal-soft: #f0fdfa;
+      --teal-border: #99f6e4;
+
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+
+      --rose: #be123c;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+
+      --violet: #6d28d9;
+      --violet-soft: #f5f3ff;
+      --violet-border: #ddd6fe;
+
+      --green: #15803d;
+      --green-soft: #f0fdf4;
+      --green-border: #bbf7d0;
+
+      --sidebar-w: 282px;
+      --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.85;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #progress-bar {
+      position: fixed;
+      top: 0; left: 0;
+      height: 4px; width: 0%;
+      background: linear-gradient(90deg, var(--teal), var(--blue), var(--violet));
+      z-index: 1000;
+      transition: width 0.1s ease-out;
+    }
+
+    .layout { display: flex; min-height: 100vh; }
+
+    aside.sidebar {
+      position: sticky; top: 0;
+      height: 100vh; width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 18px 32px;
+      overflow-y: auto;
+      z-index: 50;
+    }
+
+    .sidebar-brand {
+      font-weight: 800; font-size: 15px;
+      color: var(--ink); letter-spacing: -0.01em;
+      padding-bottom: 12px; margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-brand span {
+      display: block; font-size: 12px; font-weight: 500;
+      color: var(--ink-muted); margin-top: 2px;
+    }
+
+    .toc-group-label {
+      font-size: 11px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--ink-muted); margin: 16px 0 6px 8px;
+    }
+
+    nav.toc a {
+      display: flex; align-items: baseline; gap: 8px;
+      padding: 6px 10px; margin: 2px 0;
+      border-radius: 6px; text-decoration: none;
+      font-size: 13.5px; color: var(--ink-soft); line-height: 1.45;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    nav.toc a:hover { background: var(--surface-soft); color: var(--ink); }
+    nav.toc a.active { background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+    nav.toc a .ch-num { font-family: var(--mono); font-size: 11.5px; color: var(--ink-muted); flex-shrink: 0; }
+    nav.toc a.active .ch-num { color: var(--blue); }
+    .toc-sub { padding-left: 24px !important; font-size: 12.5px !important; color: var(--ink-muted) !important; }
+
+    .mobile-toc-btn {
+      display: none; position: fixed; bottom: 20px; right: 20px; z-index: 200;
+      background: var(--ink); color: #fff; border: none; border-radius: 999px;
+      padding: 10px 18px; font-family: var(--sans); font-size: 14px; font-weight: 600;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25); cursor: pointer;
+    }
+
+    main.content {
+      flex: 1; min-width: 0; max-width: 940px;
+      margin: 0 auto; padding: 40px 44px 100px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #ffffff 0%, #f0f9ff 55%, #f5f3ff 100%);
+      border: 1px solid var(--border); border-top: 5px solid var(--teal);
+      border-radius: 14px; padding: 36px 38px; margin-bottom: 36px;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+    }
+
+    .hero-badge {
+      display: inline-block; font-family: var(--mono); font-size: 12px; font-weight: 700;
+      color: var(--teal); background: var(--teal-soft); border: 1px solid var(--teal-border);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
+    }
+
+    .hero h1 { font-size: 31px; line-height: 1.3; font-weight: 800; color: var(--ink); letter-spacing: -0.02em; margin-bottom: 14px; }
+    .hero p.subtitle { font-size: 16.5px; color: var(--ink-soft); max-width: 780px; margin-bottom: 20px; }
+    .hero-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill { font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 999px; background: #ffffff; border: 1px solid var(--border-strong); color: var(--ink-soft); }
+
+    section.chapter {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 36px 38px; margin-bottom: 34px;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03);
+    }
+
+    .chapter-header { border-bottom: 2px solid var(--surface-soft); padding-bottom: 16px; margin-bottom: 24px; }
+
+    .chapter-tag {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+      color: var(--blue); background: var(--blue-soft); border: 1px solid var(--blue-border);
+      padding: 3px 10px; border-radius: 6px; margin-bottom: 10px;
+    }
+    .chapter-tag.teal { color: var(--teal); background: var(--teal-soft); border-color: var(--teal-border); }
+    .chapter-tag.amber { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
+    .chapter-tag.violet { color: var(--violet); background: var(--violet-soft); border-color: var(--violet-border); }
+    .chapter-tag.rose { color: var(--rose); background: var(--rose-soft); border-color: var(--rose-border); }
+    .chapter-tag.green { color: var(--green); background: var(--green-soft); border-color: var(--green-border); }
+
+    h2 { font-size: 24px; font-weight: 800; line-height: 1.35; color: var(--ink); letter-spacing: -0.015em; }
+    .chapter-goal { margin-top: 8px; font-size: 14.5px; color: var(--ink-muted); }
+    h3 { font-size: 19px; font-weight: 700; color: var(--ink); margin: 30px 0 12px; display: flex; align-items: center; gap: 8px; }
+    h4 { font-size: 16px; font-weight: 700; color: var(--ink); margin: 18px 0 8px; }
+    p { margin-bottom: 14px; }
+    ul, ol { margin: 0 0 16px 22px; }
+    li { margin-bottom: 6px; }
+
+    code {
+      font-family: var(--mono); font-size: 0.88em;
+      background: var(--surface-code); border: 1px solid var(--border);
+      padding: 1px 6px; border-radius: 4px; color: #0f172a;
+    }
+
+    .box {
+      border-radius: 10px; padding: 18px 22px; margin: 20px 0;
+      border: 1px solid var(--border); border-left-width: 5px;
+    }
+    .box-title { font-weight: 800; font-size: 15px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+    .box.intuition { background: var(--amber-soft); border-color: var(--amber-border); border-left-color: var(--amber); }
+    .box.intuition .box-title { color: #92400e; }
+    .box.math { background: var(--blue-soft); border-color: var(--blue-border); border-left-color: var(--blue); }
+    .box.math .box-title { color: #1e40af; }
+    .box.example { background: var(--teal-soft); border-color: var(--teal-border); border-left-color: var(--teal); }
+    .box.example .box-title { color: #115e59; }
+    .box.lesson { background: var(--rose-soft); border-color: var(--rose-border); border-left-color: var(--rose); }
+    .box.lesson .box-title { color: #9f1239; }
+    .box.takeaway { background: var(--green-soft); border-color: var(--green-border); border-left-color: var(--green); }
+    .box.takeaway .box-title { color: #166534; }
+
+    .eq-card {
+      background: #ffffff; border: 1px solid var(--blue-border);
+      border-radius: 8px; padding: 14px 18px; margin: 12px 0;
+      text-align: center; overflow-x: auto;
+    }
+
+    .eq-legend {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 8px 14px; margin-top: 12px; font-size: 14px; text-align: left;
+    }
+    .eq-legend-item {
+      background: rgba(255, 255, 255, 0.88); border: 1px solid var(--blue-border);
+      border-radius: 6px; padding: 8px 11px;
+    }
+
+    figure.diagram {
+      background: #ffffff; border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px; margin: 22px 0; text-align: center;
+    }
+    figure.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    figure.diagram figcaption {
+      font-size: 13.5px; color: var(--ink-muted); margin-top: 10px;
+      text-align: left; line-height: 1.65; padding: 0 4px;
+    }
+
+    .lab {
+      background: linear-gradient(180deg, #faf5ff 0%, #ffffff 100%);
+      border: 2px solid var(--violet-border); border-radius: 12px;
+      padding: 20px 24px; margin: 24px 0;
+    }
+    .lab-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .lab-title { font-weight: 800; font-size: 16px; color: var(--violet); }
+    .lab-badge { font-family: var(--mono); font-size: 11.5px; background: var(--violet); color: #fff; padding: 2px 9px; border-radius: 999px; }
+
+    .challenge-strip {
+      background: #fffbeb; border: 1px dashed #f59e0b; border-radius: 8px;
+      padding: 9px 13px; margin: 0 0 14px; font-size: 13.5px; color: #78350f; line-height: 1.6;
+    }
+    .challenge-strip strong { color: #92400e; }
+
+    .lab-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; align-items: start; }
+    .lab-canvas-wrap { background: #ffffff; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    .lab-controls { display: flex; flex-direction: column; gap: 11px; }
+
+    .mode-switch { display: flex; gap: 6px; background: var(--surface-soft); padding: 4px; border-radius: 8px; border: 1px solid var(--border); }
+    .mode-btn {
+      flex: 1; font-family: var(--sans); font-size: 12.5px; font-weight: 700;
+      padding: 7px 8px; border-radius: 6px; border: none;
+      background: transparent; color: var(--ink-soft); cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .mode-btn.active { background: var(--violet); color: #ffffff; box-shadow: 0 2px 6px rgba(109, 40, 217, 0.25); }
+
+    .slider-row label { display: flex; justify-content: space-between; font-size: 13.5px; font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+    .slider-row label span.val { font-family: var(--mono); color: var(--violet); }
+    .slider-row input[type="range"] { width: 100%; accent-color: var(--violet); cursor: pointer; }
+
+    .lab-readout {
+      background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px 14px; font-size: 13.5px; line-height: 1.65;
+    }
+    .lab-readout .metric { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--border); padding: 4px 0; }
+    .lab-readout .metric:last-child { border-bottom: none; }
+    .lab-readout .metric strong { font-family: var(--mono); text-align: right; }
+
+    .preset-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+    .preset-btn {
+      font-family: var(--sans); font-size: 12px; font-weight: 600;
+      padding: 5px 9px; border-radius: 6px; border: 1px solid var(--violet-border);
+      background: #ffffff; color: var(--violet); cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .preset-btn:hover { background: var(--violet); color: #ffffff; }
+    .lab-note { font-size: 12px; color: var(--ink-muted); margin-top: 8px; line-height: 1.5; }
+
+    .table-wrap { overflow-x: auto; margin: 18px 0; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; background: #ffffff; }
+    th, td { padding: 10px 13px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { background: var(--surface-soft); font-weight: 700; color: var(--ink); white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafaf9; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 16px 0; }
+    .mini-card { background: var(--surface-soft); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+    .mini-card h4 { margin-top: 0; margin-bottom: 6px; font-size: 15px; }
+
+    details.deep-dive {
+      background: var(--surface-soft); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 16px; margin: 16px 0;
+    }
+    details.deep-dive summary { font-weight: 700; font-size: 14.5px; color: var(--ink); cursor: pointer; list-style: none; }
+    details.deep-dive summary::before { content: "▶ "; color: var(--blue); font-size: 12px; }
+    details.deep-dive[open] summary::before { content: "▼ "; }
+    details.deep-dive .deep-body { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14.5px; }
+
+    .glossary-search {
+      width: 100%; padding: 10px 14px; font-size: 15px; font-family: var(--sans);
+      border: 1px solid var(--border-strong); border-radius: 8px; margin-bottom: 14px; outline: none;
+    }
+    .glossary-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12); }
+
+    .badge-ok { color: var(--green); background: var(--green-soft); border: 1px solid var(--green-border); padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .badge-mid { color: var(--amber); background: var(--amber-soft); border: 1px solid var(--amber-border); padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .badge-bad { color: var(--rose); background: var(--rose-soft); border: 1px solid var(--rose-border); padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+    @media (max-width: 980px) {
+      aside.sidebar { position: fixed; left: -295px; transition: left 0.25s ease; box-shadow: 8px 0 30px rgba(0,0,0,0.15); }
+      aside.sidebar.open { left: 0; }
+      .mobile-toc-btn { display: inline-block; }
+      main.content { padding: 24px 18px 90px; }
+      section.chapter, .hero { padding: 24px 20px; }
+      .lab-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="progress-bar"></div>
+  <button class="mobile-toc-btn" id="toc-toggle" type="button">☰ 目錄導覽</button>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        機械手臂裝配數學教程
+        <span>RobotArmAssembling · 零基礎圖解版</span>
+      </div>
+      <nav class="toc" id="toc-nav">
+        <div class="toc-group-label">暖身與全景</div>
+        <a href="#ch0"><span class="ch-num">Ch 0</span>專案全景與高中數學／矩陣暖身</a>
+        <a href="#ch0-matrix" class="toc-sub">↳ 3 分鐘看懂矩陣與符號表</a>
+
+        <div class="toc-group-label">第一篇：幾何與運動</div>
+        <a href="#ch1"><span class="ch-num">Ch 1</span>手臂怎麼知道自己在哪？座標與旋轉</a>
+        <a href="#ch1-taskframe" class="toc-sub">↳ 換成「孔口視角」Task Frame</a>
+        <a href="#ch2"><span class="ch-num">Ch 2</span>關節 ↔ 手掌的翻譯機：Jacobian</a>
+        <a href="#lab1" class="toc-sub">↳ 互動實驗 1：手臂與奇異點</a>
+
+        <div class="toc-group-label">第二篇：力學與柔順接觸</div>
+        <a href="#ch3"><span class="ch-num">Ch 3</span>為何不能硬碰硬？阻抗控制與 RCC</a>
+        <a href="#ch3-heartbeat" class="toc-sub">↳ 50 Hz 大腦 × 500 Hz 物理心跳</a>
+        <a href="#lab2" class="toc-sub">↳ 互動實驗 2：撞牆彈簧模擬器</a>
+        <a href="#lab3" class="toc-sub">↳ 互動實驗 3：RCC 雙階段扶正</a>
+        <a href="#ch4"><span class="ch-num">Ch 4</span>閉眼聽力辨位：重力補償與盲插策略</a>
+        <a href="#ch4-algos" class="toc-sub">↳ 阻抗↔導納、Contact Latch 與三劍客</a>
+
+        <div class="toc-group-label">第三篇：強化學習與自主變剛度</div>
+        <a href="#ch5"><span class="ch-num">Ch 5</span>殘差 RL、SE(3) 遷移與 Passive VICES</a>
+        <a href="#lab4" class="toc-sub">↳ 互動實驗 4：VICES 雙模式權衡</a>
+        <a href="#ch6"><span class="ch-num">Ch 6</span>教會 AI 不作弊：Asymmetric PPO</a>
+        <a href="#ch6-cnn" class="toc-sub">↳ 1D-CNN 視窗與神經網路白話</a>
+        <a href="#ch6-reward" class="toc-sub">↳ 防刷分勢能獎勵與 4 階段課程</a>
+
+        <div class="toc-group-label">總結與工具箱</div>
+        <a href="#ch7"><span class="ch-num">Ch 7</span>Phase 1–6 真實戰果與 6 大血淚心得</a>
+        <a href="#glossary"><span class="ch-num">附錄</span>數學代號與專有名詞小字典</a>
+      </nav>
+    </aside>
+
+    <main class="content">
+      <header class="hero">
+        <div class="hero-badge">ZERO-TO-HERO VISUAL TEXTBOOK · PHASE 1 → PHASE 6</div>
+        <h1>從零開始看懂機械手臂裝配數學</h1>
+        <p class="subtitle">
+          完全沒學過機器人學、控制理論或強化學習也沒關係！這份教程把 <strong>RobotArmAssembling</strong> 從 Phase 1 到 Phase 6 的所有幾何、力學、控制與 AI 數學，拆成<strong>生活直覺 → 視覺圖解 → 極簡公式與實算 → 4 個可拖曳互動實驗室 → 專案真實踩坑心得</strong>；深一點的進階公式則收進可折疊卡片，讓你第一次讀順暢不卡關，想鑽研時也能隨時展開看個夠！
+        </p>
+        <div class="hero-pills">
+          <span class="pill">零基礎起步（內附 3 分鐘矩陣暖身）</span>
+          <span class="pill">4 個可拖曳互動實驗室</span>
+          <span class="pill">12 張原創視覺圖解</span>
+          <span class="pill">Phase 1–6 真實數據與除錯故事</span>
+        </div>
+      </header>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 0: WELCOME, ROADMAP & MATH WARM-UP                -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch0">
+        <div class="chapter-header">
+          <span class="chapter-tag teal">CHAPTER 0 · 暖身導讀</span>
+          <h2>這份專案在做什麼？——「閉著眼睛插 USB」與零基礎數學暖身</h2>
+          <p class="chapter-goal">讀完本章你會明白：整套 6 階段系統是如何一步步長出來的，並用 5 分鐘補齊全書所需的向量、弧度、彈簧與矩陣基本功。</p>
+        </div>
+
+        <div class="box intuition">
+          <div class="box-title">💡 生活直覺：想像你伸手到電腦機殼後面「閉眼盲插 USB」</div>
+          <p style="margin-bottom:0;">
+            你看不到插槽在哪，只知道它「大概在右後方偏上一點點（位置誤差 $\pm 5\text{ mm}$）」。當你的手拿著 USB 頭摸到機殼背面時，人類會自然做四件事：<br>
+            1. <strong>輕輕貼上去</strong>（絕不用吃奶的力氣硬捅，怕把接頭壓斷）；<br>
+            2. <strong>在表面畫小圈摸索</strong>，直到手指感覺到「喀」一聲掉進洞口；<br>
+            3. <strong>微微轉動歪掉的手腕</strong>，哪邊頂到就往反方向鬆一點；<br>
+            4. <strong>一旦對齊洞口，手腕才稍微加點力推到底</strong>。<br><br>
+            這份 <code>RobotArmAssembling</code> 專案的核心挑戰，就是<strong>完全不裝攝影機（No-Vision）</strong>，只靠 7 軸機械手臂（Franka Panda）手腕上的「觸覺（力與扭力感測器）」，在 <strong>0.1–0.5 mm</strong>（比兩張影印紙疊起來還薄！）的極小間隙裡，把圓柱銷或矩形插銷溫柔且準確地插進垂直、水平或傾斜 30° 的孔座。
+          </p>
+        </div>
+
+        <h3>0.1 專案 6 階段演化地圖（別擔心縮寫，後面都會逐章拆解！）</h3>
+        <p>這套系統不是一天寫出來的，而是每解決一個問題，才撞見下一個更深的物理瓶頸（下圖出現的英文名詞只是預告路標，後面每一章都會從零白話拆解）：</p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 840 315" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Phase 1 到 Phase 6 專案演化全景圖">
+            <defs>
+              <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+              </marker>
+              <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+              </marker>
+            </defs>
+
+            <rect x="14" y="16" width="248" height="114" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+            <text x="28" y="39" font-size="11.5" font-weight="700" fill="#1d4ed8" font-family="monospace">PHASE 1 · 對應第 1–2 章</text>
+            <text x="28" y="63" font-size="15.5" font-weight="800" fill="#0f172a">讓 7 軸手臂乖乖聽話</text>
+            <text x="28" y="86" font-size="12.5" fill="#475569">空間座標、四元數、換算表 J、</text>
+            <text x="28" y="105" font-size="12.5" fill="#475569">位置追蹤與虛擬彈簧柔順控制</text>
+
+            <line x1="262" y1="73" x2="294" y2="73" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+            <rect x="298" y="16" width="248" height="114" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/>
+            <text x="312" y="39" font-size="11.5" font-weight="700" fill="#0f766e" font-family="monospace">PHASE 2 · 對應第 3–4 章</text>
+            <text x="312" y="63" font-size="15.5" font-weight="800" fill="#0f172a">打造物理考場與觸覺</text>
+            <text x="312" y="86" font-size="12.5" fill="#475569">每秒 500 次物理碰撞模擬、</text>
+            <text x="312" y="105" font-size="12.5" fill="#475569">圓／方插銷與 6 維力覺感測</text>
+
+            <line x1="546" y1="73" x2="578" y2="73" stroke="#64748b" stroke-width="2" marker-end="url(#arr-gray)"/>
+
+            <rect x="582" y="16" width="244" height="114" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/>
+            <text x="596" y="39" font-size="11.5" font-weight="700" fill="#b45309" font-family="monospace">PHASE 3–4 · 對應第 4 章</text>
+            <text x="596" y="63" font-size="15.5" font-weight="800" fill="#0f172a">垂直孔盲插與難度天梯</text>
+            <text x="596" y="86" font-size="12.5" fill="#475569">螺旋摸索、聽力矩對齊、7 關</text>
+            <text x="596" y="105" font-size="12.5" fill="#475569">垂直難度基準（含 0.1 mm 緊配）</text>
+
+            <path d="M 704 130 L 704 156 L 220 156 L 220 180" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arr-blue)"/>
+            <rect x="318" y="144" width="276" height="23" rx="11" fill="#ffffff" stroke="#bfdbfe"/>
+            <text x="456" y="160" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">新痛點：如果孔座是「水平」或「歪 30°」呢？</text>
+
+            <rect x="34" y="184" width="368" height="118" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5"/>
+            <text x="50" y="207" font-size="11.5" font-weight="700" fill="#be123c" font-family="monospace">PHASE 5 · 對應第 1, 3, 4 章</text>
+            <text x="50" y="231" font-size="15.5" font-weight="800" fill="#0f172a">任意 3D 空間裝配（視角大一統）</text>
+            <text x="50" y="254" font-size="12.5" fill="#475569">孔口座標系、尖端順應支點 (Active RCC)、</text>
+            <text x="50" y="273" font-size="12.5" fill="#475569">3 姿態重力辨識、主動預傾對齊（無導角 100%）</text>
+
+            <line x1="402" y1="243" x2="444" y2="243" stroke="#1d4ed8" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+
+            <rect x="448" y="184" width="376" height="118" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.8"/>
+            <text x="464" y="207" font-size="11.5" font-weight="700" fill="#6d28d9" font-family="monospace">PHASE 6 · 對應第 5–7 章</text>
+            <text x="464" y="231" font-size="15.5" font-weight="800" fill="#0f172a">無視覺殘差 AI + 自主調軟硬 (VICES)</text>
+            <text x="464" y="254" font-size="12.5" fill="#475569">非對稱強化學習 (PPO)、防刷分獎勵；只練垂直</text>
+            <text x="464" y="273" font-size="12.5" fill="#475569">就能直接零樣本 (Zero-Shot) 插水平與傾斜孔！</text>
+          </svg>
+          <figcaption>圖 0.1：RobotArmAssembling 六個階段的完整演進脈絡。每一階段都針對前一階段的真實物理限制，引入恰好足夠的新數學工具。</figcaption>
+        </figure>
+
+        <h3>0.2 開讀前的高中數學 3 樣基礎工具（5 分鐘複習）</h3>
+        <div class="grid-3">
+          <div class="mini-card">
+            <h4>① 向量（帶方向的箭頭）</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              3D 空間用三個數 $(x,y,z)$ 表示「東、北、上」。<br>
+              • <strong>點積 $a \cdot b$</strong>：算兩支箭頭有多同方向，如 $(3,0)\cdot(2,4)=3\times 2+0\times 4=6$。<br>
+              • <strong>外積 $r_{\text{臂}} \times F$</strong>：算槓桿力矩！力臂 $0.1\text{ m}$ 垂直推 $5\text{ N}$，扭力就是 $0.1\times 5 = 0.5\text{ N}\cdot\text{m}$。
+            </p>
+          </div>
+          <div class="mini-card">
+            <h4>② 弧度 <code>rad</code> 與 $\sin, \cos$</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              機器人程式角度不用「度」，改用<strong>弧度（radian，簡寫 <code>rad</code>）</strong>：一圈 $360^\circ = 2\pi \approx 6.28\text{ rad}$，所以 <strong>$1\text{ rad} \approx 57.3^\circ$</strong>（$3^\circ \approx 0.052\text{ rad}$）。長 $L$ 的棒子轉角度 $\theta$，水平投影 $L\cos\theta$、垂直 $L\sin\theta$。
+            </p>
+          </div>
+          <div class="mini-card">
+            <h4>③ 彈簧與摩擦力</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              • <strong>彈簧</strong>：$F = k \cdot x$（$k$ 越大越硬）。<br>
+              • <strong>避震器</strong>：阻力 $= -d \cdot v$（越快阻力越大）。<br>
+              • <strong>靜摩擦</strong>：$f_{\max} = \mu \cdot F_n$（$\mu$ 是粗糙度摩擦係數，$F_n$ 是壓在桌面上的正向力）。
+            </p>
+          </div>
+        </div>
+
+        <h3 id="ch0-matrix">0.3 不用怕矩陣！3 分鐘看懂後面會用到的 4 個矩陣動作</h3>
+        <p>如果你沒修過大學線性代數，看到 $R^T$、$I$、$A^{-1}$、$J^+$ 別緊張——它們其實只有 4 個超簡單的中文意思：</p>
+        <div class="box math">
+          <div class="box-title">📐 矩陣 4 招極簡速成（附 2×2 小數字實算）</div>
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="eq-legend-item">
+              <strong>1. 矩陣乘向量 =「把箭頭套進換算表」</strong><br>
+              把矩陣的每一列，跟直的向量做「對應相乘再相加」：
+              $$\begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix} \begin{bmatrix} 3 \\ 0 \end{bmatrix} = \begin{bmatrix} 0\cdot 3 + (-1)\cdot 0 \\ 1\cdot 3 + 0\cdot 0 \end{bmatrix} = \begin{bmatrix} 0 \\ 3 \end{bmatrix}$$
+              你看！箭頭 $(3, 0)$ 乘一下就乖乖逆時針轉 $90^\circ$ 變成 $(0, 3)$！
+            </div>
+            <div class="eq-legend-item">
+              <strong>2. 轉置 $^T$ =「沿斜對角線翻面（橫變直）」</strong><br>
+              $$\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}^T = \begin{bmatrix} 1 & 3 \\ 2 & 4 \end{bmatrix}$$
+              對旋轉矩陣而言，$R^T$ 竟然剛好就是「把旋轉倒轉回來」；對換算表 $J$ 而言，$J^T$ 剛好幫我們把推力轉成馬達扭力！
+            </div>
+            <div class="eq-legend-item">
+              <strong>3. 單位矩陣 $I$ =「矩陣世界裡的數字 $1$」</strong><br>
+              $$I = \begin{bmatrix} 1 & 0 \\ 0 & 1 \end{bmatrix}$$
+              任何箭頭乘上 $I$ 都完全不變（就像乘以 $1$）。我們在公式裡加 $\lambda^2 I$，意思就是「對每個方向都加上一樣的安全墊 $\lambda^2$」。
+            </div>
+            <div class="eq-legend-item">
+              <strong>4. 反矩陣 $A^{-1}$ 與偽反矩陣 $J^+$ =「倒推除法」</strong><br>
+              數字世界若 $3x = 6$，除法 $x = 3^{-1}\cdot 6 = 2$。矩陣世界若 $A x = b$，就寫成 $x = A^{-1} b$。當矩陣是長方形（例如 6 列 7 行，不能直接求反矩陣）時，我們用<strong>偽反矩陣 $J^+$</strong>找出「最省力、誤差最小」的倒推解！
+            </div>
+          </div>
+        </div>
+
+        <h3>0.4 全書「極簡防撞名」符號表（隨時回來查！）</h3>
+        <p>為了不重蹈工程規格書「滿頁上下標」的覆轍，又避免新手被撞名符號搞混，全書只用下方少數核心代號，並在容易撞名處加上極短的中文下標：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>本教程符號</th><th>中文小名</th><th>物理單位 / 長相</th><th>對應專案程式碼變數</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>$q$（或 $q_{\text{關節}}$）</td><td>7 顆關節角度</td><td>7 個數字（弧度 <code>rad</code>）；$\dot{q}$ 代表關節轉速（每秒幾弧度）</td><td><code>obs.q</code>, <code>data.qpos</code></td></tr>
+              <tr><td>$q_{\text{旋}}$</td><td>四元數（旋轉）</td><td>4 個數字 $(w, x, y, z)$（刻意加下標和關節角 $q$ 區分！）</td><td><code>obs.tcp_quat</code></td></tr>
+              <tr><td>$p,\; R$</td><td>空間位置 / 旋轉矩陣</td><td>$p=(x,y,z)$（公尺 m）；$R$ 為 $3\times 3$ 方向矩陣</td><td><code>obs.tcp_pos</code>, <code>tf.R</code></td></tr>
+              <tr><td>$v,\; \omega$</td><td>移動速度 / 旋轉角速度</td><td>各 3 個數字（m/s, rad/s），合稱 6D 空間速度</td><td><code>obs.tcp_vel</code></td></tr>
+              <tr><td>$F,\; \tau_{\text{力矩}}$</td><td>空間推力 / 空間扭力</td><td>各 3 個數字（牛頓 N, N·m），合稱 6D 力旋量</td><td><code>obs.wrench_ft</code></td></tr>
+              <tr><td>$\tau_{\text{馬達}}$</td><td>7 顆馬達輸出扭力</td><td>7 個數字（N·m），下達給手臂 7 顆馬達的力氣</td><td><code>data.ctrl</code> / <code>tau</code></td></tr>
+              <tr><td>$J$</td><td>雅可比矩陣</td><td>$6\times 7$ 換算表（關節轉速 ↔ 手掌速度；轉置 $J^T$ 算力）</td><td><code>get_site_jacobian</code></td></tr>
+              <tr><td>$k,\; d,\; \zeta$</td><td>剛度 / 阻尼 / 阻尼比</td><td>$k$（N/m 軟硬）、$d$（避震阻力）、$\zeta$（無單位避震程度）</td><td><code>k_pos</code>, <code>zeta</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="font-size:13.8px; color:var(--ink-muted); margin-top:-6px;">
+          ※ <strong>符號銜接小提醒</strong>：真實機器人論文與本專案程式碼常把關節角和四元數都叫 <code>q</code>、馬達扭力和空間力矩都叫 <code>tau</code>。本教程刻意加上短中文下標（$q_{\text{旋}}, \tau_{\text{馬達}}, r_{\text{臂}}, r_{\text{比}}$）幫你一眼分清，未來回頭看程式碼時也能 1 對 1 無痛銜接！
+        </p>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 1: SPACE, ROTATION & TASK FRAME                   -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch1">
+        <div class="chapter-header">
+          <span class="chapter-tag">CHAPTER 1 · 幾何基礎（對應 Phase 1 &amp; Phase 5.1）</span>
+          <h2>機械手臂怎麼「知道自己在哪裡」？（空間位置、旋轉與孔口座標系）</h2>
+          <p class="chapter-goal">讀完本章你會懂：6-DoF 與 7 軸冗餘、旋轉矩陣與四元數的直覺實算、為什麼 3D 旋轉不能直接相減，以及讓垂直／水平／傾斜裝配瞬間大一統的「孔口視角（Task Frame）」。</p>
+        </div>
+
+        <h3>1.1 什麼是自由度（DoF）？為什麼手臂有 7 顆馬達？</h3>
+        <p>
+          想在 3D 房間裡完整描述一根筆放在哪、怎麼擺，需要 <strong>6 個數字</strong>：
+          <strong>3 個位置</strong>（前後 $x$、左右 $y$、上下 $z$）加上 <strong>3 個旋轉</strong>（點頭 Pitch、搖頭 Yaw、歪頭 Roll）。這就是 <strong>6 自由度（6-DoF）</strong>。我們常把手腕末端當作工具參考點，簡稱 <strong>TCP（Tool Center Point，工具中心點）</strong>。
+        </p>
+        <div class="box intuition">
+          <div class="box-title">💡 自己動手試試看：人類手臂的「第 7 軸冗餘」</div>
+          <p style="margin-bottom:0;">
+            現在把你的右手掌平貼在桌面上完全不動（鎖死 6 個自由度：位置和朝向都不能變）。接著上下抬動你的<strong>手肘</strong>——你看，手掌明明紋絲不動，手肘卻能自由擺動！<br>
+            Franka Panda 手臂有 <strong>7 顆關節馬達（7-DoF）</strong>，多出的這 1 個自由度叫做<strong>運動學冗餘</strong>，讓手臂能在「插銷穩穩對準洞口」的同時，靈活挪動手肘躲開桌子與關節極限。
+          </p>
+        </div>
+
+        <h3>1.2 位置很簡單，為什麼「3D 旋轉」要動用矩陣與四元數？</h3>
+        <p>
+          人類最習慣講<strong>歐拉角（Euler Angles）</strong>（先點頭、再搖頭、再歪頭），但它在機械手臂控制裡有兩個大坑：第一是當中間軸轉到 $90^\circ$ 時兩條轉軸重疊，少掉一個旋轉方向（<strong>萬向鎖 Gimbal Lock</strong>）；第二是在姿勢 A 與姿勢 B 之間做平滑過渡（程式稱為<strong>插值 Interpolation</strong>）時，歐拉角會讓手臂突然繞一大圈抽筋！
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 232" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三種 3D 旋轉表示法對比圖">
+            <rect x="12" y="14" width="248" height="204" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4"/>
+            <text x="136" y="40" text-anchor="middle" font-size="14.5" font-weight="800" fill="#9f1239">① 歐拉角 (Roll, Pitch, Yaw)</text>
+            <ellipse cx="136" cy="112" rx="54" ry="22" fill="none" stroke="#e11d48" stroke-width="2.5"/>
+            <ellipse cx="136" cy="112" rx="54" ry="22" fill="none" stroke="#fb7185" stroke-width="2.5" stroke-dasharray="5,3" transform="rotate(6 136 112)"/>
+            <line x1="136" y1="68" x2="136" y2="154" stroke="#9f1239" stroke-width="2"/>
+            <text x="136" y="176" text-anchor="middle" font-size="12" fill="#475569">轉到 90° 時兩圈重疊（萬向鎖）</text>
+            <text x="136" y="196" text-anchor="middle" font-size="12" font-weight="700" fill="#be123c">❌ 控制迴圈內禁止直接使用</text>
+
+            <rect x="286" y="14" width="248" height="204" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.4"/>
+            <text x="410" y="40" text-anchor="middle" font-size="14.5" font-weight="800" fill="#1e40af">② 旋轉矩陣 R (3×3)</text>
+            <line x1="358" y1="132" x2="418" y2="120" stroke="#dc2626" stroke-width="2.8"/>
+            <polygon points="424,119 414,115 416,125" fill="#dc2626"/>
+            <text x="430" y="124" font-size="12" font-weight="700" fill="#dc2626">新 X 軸</text>
+            <line x1="358" y1="132" x2="386" y2="84" stroke="#16a34a" stroke-width="2.8"/>
+            <polygon points="389,78 380,84 389,89" fill="#16a34a"/>
+            <text x="394" y="84" font-size="12" font-weight="700" fill="#16a34a">新 Y 軸</text>
+            <line x1="358" y1="132" x2="322" y2="96" stroke="#2563eb" stroke-width="2.8"/>
+            <polygon points="317,91 320,101 327,94" fill="#2563eb"/>
+            <text x="298" y="90" font-size="12" font-weight="700" fill="#2563eb">新 Z 軸</text>
+            <text x="410" y="176" text-anchor="middle" font-size="12" fill="#475569">三行記錄「三支互相垂直的新軸」</text>
+            <text x="410" y="196" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">✅ 座標轉換乘法最直覺！</text>
+
+            <rect x="560" y="14" width="248" height="204" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4"/>
+            <text x="684" y="40" text-anchor="middle" font-size="14.5" font-weight="800" fill="#166534">③ 四元數 q_旋 = (w, x, y, z)</text>
+            <line x1="650" y1="142" x2="718" y2="74" stroke="#0f766e" stroke-width="3"/>
+            <polygon points="723,69 712,72 720,80" fill="#0f766e"/>
+            <text x="728" y="75" font-size="12" font-weight="700" fill="#0f766e">轉軸 u</text>
+            <path d="M 664 100 A 26 26 0 1 1 704 126" fill="none" stroke="#16a34a" stroke-width="2.6"/>
+            <polygon points="708,122 699,124 705,132" fill="#16a34a"/>
+            <text x="716" y="128" font-size="12" font-weight="700" fill="#15803d">轉 θ 度</text>
+            <text x="684" y="176" text-anchor="middle" font-size="12" fill="#475569">本質 =「繞單一轉軸 u 轉 θ 度」</text>
+            <text x="684" y="196" text-anchor="middle" font-size="12" font-weight="700" fill="#15803d">✅ 零萬向鎖、4 個數字超省空間</text>
+          </svg>
+          <figcaption>圖 1.1：把旋轉矩陣 $R$ 想成「三支新座標軸的箭頭」，把四元數 $q_{\text{旋}}$ 想成「繞轉軸 $u$ 轉 $\theta$ 度的無鎖死封裝」，就能輕鬆掌握 3D 姿態！</figcaption>
+        </figure>
+
+        <div class="box example">
+          <div class="box-title">🧮 算給你看：2D 旋轉矩陣與為什麼「翻面 $R^T$ 就是轉回來」</div>
+          <p>在 2D 平面把東西逆時針轉 $\theta$ 度，旋轉矩陣就是高中三角函數：</p>
+          <div class="eq-card">
+            $$R(\theta) = \begin{bmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{bmatrix} \quad\xrightarrow{\theta = 90^\circ}\quad R = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}, \quad R^T = \begin{bmatrix} 0 & 1 \\ -1 & 0 \end{bmatrix}$$
+          </div>
+          <p style="margin-bottom:0;">
+            來試算！把指向右邊的箭頭 $(1, 0)$ 乘上 $R$ 會轉到正上方 $(0, 1)$；接著再把 $(0, 1)$ 乘上翻面後的 $R^T$，立刻得到 $(1, 0)$——<strong>完全轉回原點！</strong>因為旋轉矩陣的每一行長度都是 $1$ 且彼此垂直，所以 $R^T R = I$，想反轉方向永遠不必苦算反矩陣，直接轉置 $R^T$ 就好！
+          </p>
+        </div>
+
+        <div class="box math">
+          <div class="box-title">📐 四元數 $q_{\text{旋}}$ 與「不可直接相減」的紅線</div>
+          <p>想繞著單位轉軸 $u = (u_x, u_y, u_z)$ 旋轉 $\theta$ 弧度，四元數打包成 4 個數（因為套用旋轉時左右各乘一次半角，所以公式裡是 $\theta/2$，而且 $q_{\text{旋}}$ 與 $-q_{\text{旋}}$ 代表同一個方向！）：</p>
+          <div class="eq-card">
+            $$q_{\text{旋}} = \Big(\cos\frac{\theta}{2},\;\; u_x \sin\frac{\theta}{2},\;\; u_y \sin\frac{\theta}{2},\;\; u_z \sin\frac{\theta}{2}\Big)$$
+          </div>
+          <p style="margin-bottom:6px;">
+            <strong>⚠️ 新手千萬別踩的數學紅線</strong>：算兩個<strong>位置</strong>的誤差可以直接相減 $p_{\text{目標}} - p_{\text{現在}}$；但<strong>3D 旋轉絕不能直接把兩個四元數相減</strong>！我們必須透過四元數乘法算出「還差幾度才能轉過去」的 3D 旋轉誤差向量（而且程式會自動挑較短的那條旋轉路徑，不會笨笨地反繞 $350^\circ$）。順便揭曉一個大名詞：論文裡的 <strong>$\mathrm{SE}(3)$</strong>，其實就是「<strong>3D 位置 $p$ ＋ 3D 旋轉 $R$</strong>」合在一起的簡稱！
+          </p>
+          <details class="deep-dive" style="margin-bottom:0;">
+            <summary>進階展開：程式如何算 3D 旋轉誤差（<code>quat_error_rotvec</code>）與最短路徑翻號？</summary>
+            <div class="deep-body">
+              在 <code>src/controllers/math_utils.py</code> 中，給定目標姿態 $q_{\text{目標}}$ 與當前姿態 $q_{\text{現在}}$：<br>
+              1. 計算相對旋轉四元數：$q_{\text{err}} = q_{\text{目標}} \otimes q_{\text{現在}}^{-1}$（單位四元數的反元素只需把後三個數加負號）。<br>
+              2. <strong>最短路徑保護（Double-Cover Flip）</strong>：因為 $q_{\text{err}}$ 與 $-q_{\text{err}}$ 代表相同姿態，若第一個分量 $w &lt; 0$（代表角度大於 $180^\circ$），立刻把四個數全部變號取 $-q_{\text{err}}$，確保永遠走 $\le 180^\circ$ 的最短轉法。<br>
+              3. 從 $(w, x, y, z)$ 反解轉軸與角度：$\theta = 2\,\text{atan2}(\|(x,y,z)\|,\; w)$，輸出 3D 旋轉誤差向量 $e_{\text{rot}} = \theta \cdot u$（單位弧度 rad），就能直接乘上旋轉剛度 $k_{\text{rot}}$ 產生回正扭力！
+            </div>
+          </details>
+        </div>
+
+        <h3 id="ch1-taskframe">1.3 全專案最聰明的思想躍升：換成「孔口視角」（Task Frame）</h3>
+        <p>
+          在 Phase 1–4，孔座都乖乖朝上放在桌上，「往下插」就是減少世界座標 $z$。但到了 <strong>Phase 5</strong>，如果把孔座<strong>橫著擺（水平插入）</strong>或<strong>歪 30°</strong>，原本寫死 <code>z</code> 的程式會全面失靈！
+        </p>
+        <p>
+          解法漂亮極了：我們在孔口正中央貼上一張<strong>專屬座標紙（Task Frame）</strong>，永遠約定：<strong>$(u, v)$ 貼在孔口端面上，而 $+w$ 永遠垂直孔口朝外（所以「往孔裡插」永遠是沿著 $-w$ 前進！）</strong>。
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="垂直、水平、30度傾斜孔座統一到孔口座標系 Task Frame">
+            <rect x="14" y="14" width="146" height="72" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+            <text x="24" y="33" font-size="11.5" font-weight="700" fill="#475569">世界座標 (固定不動)</text>
+            <line x1="42" y1="70" x2="78" y2="70" stroke="#dc2626" stroke-width="2"/>
+            <text x="82" y="74" font-size="11" fill="#dc2626">X</text>
+            <line x1="42" y1="70" x2="42" y2="44" stroke="#2563eb" stroke-width="2"/>
+            <text x="46" y="48" font-size="11" fill="#2563eb">Z(上)</text>
+
+            <g transform="translate(182, 22)">
+              <rect x="0" y="0" width="188" height="208" rx="10" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+              <text x="94" y="24" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f172a">垂直孔座 (Phase 1–4)</text>
+              <path d="M 42 132 L 72 132 L 72 180 L 114 180 L 114 132 L 144 132 L 144 192 L 42 192 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+              <rect x="82" y="56" width="22" height="60" rx="2" fill="#3b82f6" opacity="0.88"/>
+              <text x="93" y="83" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">插</text>
+              <text x="93" y="99" text-anchor="middle" font-size="10.5" font-weight="700" fill="#ffffff">銷</text>
+              <line x1="93" y1="132" x2="93" y2="84" stroke="#0f766e" stroke-width="2.5"/>
+              <polygon points="93,78 88,88 98,88" fill="#0f766e"/>
+              <text x="108" y="88" font-size="12" font-weight="800" fill="#0f766e">+w(朝外)</text>
+              <line x1="93" y1="132" x2="152" y2="132" stroke="#d97706" stroke-width="2.5"/>
+              <polygon points="158,132 148,127 148,137" fill="#d97706"/>
+              <text x="155" y="148" font-size="12" font-weight="800" fill="#d97706">u</text>
+            </g>
+
+            <g transform="translate(392, 22)">
+              <rect x="0" y="0" width="198" height="208" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.8"/>
+              <text x="99" y="24" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1d4ed8">水平孔座 (Phase 5)</text>
+              <path d="M 118 66 L 118 96 L 166 96 L 166 136 L 118 136 L 118 166 L 178 166 L 178 66 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+              <rect x="38" y="105" width="58" height="22" rx="2" fill="#3b82f6" opacity="0.88"/>
+              <text x="67" y="120" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">插銷</text>
+              <line x1="118" y1="116" x2="72" y2="116" stroke="#0f766e" stroke-width="2.5"/>
+              <polygon points="66,116 76,111 76,121" fill="#0f766e"/>
+              <text x="20" y="96" font-size="12" font-weight="800" fill="#0f766e">+w(朝外)</text>
+              <line x1="118" y1="116" x2="118" y2="60" stroke="#d97706" stroke-width="2.5"/>
+              <polygon points="118,54 113,64 123,64" fill="#d97706"/>
+              <text x="126" y="64" font-size="12" font-weight="800" fill="#d97706">u</text>
+              <text x="99" y="194" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">換個視角：仍是沿 -w 插入！</text>
+            </g>
+
+            <g transform="translate(612, 22)">
+              <rect x="0" y="0" width="194" height="208" rx="10" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.8"/>
+              <text x="97" y="24" text-anchor="middle" font-size="13.5" font-weight="800" fill="#6d28d9">傾斜 30° 孔座 (Phase 5–6)</text>
+              <g transform="translate(95, 134) rotate(-30)">
+                <path d="M -46 0 L -20 0 L -20 44 L 20 44 L 20 0 L 46 0 L 46 56 L -46 56 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+                <rect x="-11" y="-66" width="22" height="54" rx="2" fill="#7c3aed" opacity="0.88"/>
+                <line x1="0" y1="0" x2="0" y2="-44" stroke="#0f766e" stroke-width="2.5"/>
+                <polygon points="0,-50 -5,-40 5,-40" fill="#0f766e"/>
+                <line x1="0" y1="0" x2="48" y2="0" stroke="#d97706" stroke-width="2.5"/>
+                <polygon points="54,0 44,-5 44,5" fill="#d97706"/>
+              </g>
+              <text x="142" y="88" font-size="12" font-weight="800" fill="#0f766e">+w</text>
+              <text x="150" y="128" font-size="12" font-weight="800" fill="#d97706">u</text>
+              <text x="97" y="196" text-anchor="middle" font-size="11.5" font-weight="700" fill="#6d28d9">同一套演算法零修改通吃！</text>
+            </g>
+          </svg>
+          <figcaption>圖 1.2：孔口座標系（Task Frame，實作於 <code>src/controllers/task_frame.py</code>）。資料進來乘 $R^T$ 轉成孔口視角，算完動作乘 $R$ 轉回世界——垂直、水平、傾斜 30° 瞬間完全等價！</figcaption>
+        </figure>
+
+        <div class="box example">
+          <div class="box-title">🧮 算給你看：把水平插銷的真實世界座標轉進孔口視角（3×3 實算！）</div>
+          <p>在水平場景中，孔口位在 $p_{\text{孔}} = (0.55, 0, 0.55)$，它的三支座標軸分別朝向 $+u = +Z$（上）、$+v = +Y$（側）、$+w = -X$（孔口朝外），所以矩陣只有 $0, 1, -1$。若插銷尖端位在 $(0.544, 0.002, 0.550)$，先減掉孔口得到差值 $(-0.006, 0.002, 0)$，再乘上 $R^T$：</p>
+          <div class="eq-card">
+            $$p_{\text{孔視角}} = R^T (p - p_{\text{孔}}) = \begin{bmatrix} 0 & 0 & 1 \\ 0 & 1 & 0 \\ -1 & 0 & 0 \end{bmatrix} \begin{bmatrix} -0.006 \\ 0.002 \\ 0 \end{bmatrix} = \begin{bmatrix} 0 \\ +0.002 \\ +0.006 \end{bmatrix} \text{ m}$$
+          </div>
+          <p style="margin-bottom:6px;">
+            結果一目了然：在孔口眼裡，插銷就是「<strong>橫向偏移 $v = 2\text{ mm}$，懸浮在孔口正上方 $w = +6\text{ mm}$</strong>」——數字跟垂直插拔完全一模一樣！
+          </p>
+          <details class="deep-dive" style="margin-bottom:0;">
+            <summary>進階展開：為什麼「對齊孔口」時手腕目標姿態要多翻轉 $180^\circ$（$q_{\text{tcp}}^* = q_{\text{孔}} \cdot q_y(\pi)$）？</summary>
+            <div class="deep-body">
+              因為我們約定孔口 $+w$ 指向「<strong>孔外</strong>」，而插銷是從手腕 TCP 往「<strong>孔內</strong>」伸出長度 $L$（即插銷指向 $-w$）。因此手腕 TCP 的 Z 軸與孔口 Z 軸剛好頭尾相反，對齊時必須繞 Y 軸翻轉 $180^\circ$（<code>R_y(pi) = diag(-1, 1, -1)</code>），即 $q_{\text{tcp}}^* = q_{\text{孔}} \otimes q_y(\pi)$；同時插銷最尖端的位置可精確換算為 $p_{\text{尖端}} = p_{\text{tcp}} + R_{\text{tcp}}[0, 0, L]^T$（見 <code>src/controllers/task_frame.py</code>）。
+            </div>
+          </details>
+        </div>
+
+        <div class="box lesson">
+          <div class="box-title">🔧 專案實戰踩坑心得（Phase 5.1 的真實幾何教訓）</div>
+          <ul style="margin-bottom:0;">
+            <li><strong>手伸不到與開局撞桌</strong>：Phase 5.1 最早把水平孔口擺在 <code>(0.55, 0, 0.35)</code>（太低太靠近桌面），手臂把插銷打橫時手腕直接撞穿桌面（開局一啟動物理模擬就偵測到 <strong>86 個接觸碰撞點</strong>，程式裡記為 <code>ncon = 86</code>！）。後來我們先用關節角度反算檢查手臂可達範圍，把孔口調高至 <code>(0.55, 0, 0.55)</code> 並設計專屬的水平預備關節姿勢 <code>HORIZONTAL_HOME_QPOS</code> 才徹底解套。</li>
+            <li><strong>先鎖「孔口」再反推「底座」</strong>：如果先固定底座再旋轉 30°，孔口會像圓規一樣整個甩歪幾公分；因此專案寫了 <code>socket_origin_from_mouth()</code>，先釘死孔口在工作區正中心，再反推底座放哪，確保各種角度都在手臂最舒適的位置。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 2: KINEMATICS, JACOBIAN & NULL-SPACE              -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch2">
+        <div class="chapter-header">
+          <span class="chapter-tag">CHAPTER 2 · 運動學翻譯機（對應 Phase 1 &amp; Phase 5.2）</span>
+          <h2>從「轉關節」到「移動手掌」的翻譯機（Jacobian 與零空間）</h2>
+          <p class="chapter-goal">讀完本章你會懂：怎麼用一個叫做 Jacobian（雅可比矩陣）的齒輪換算表，把「手掌移動速度」或「手掌想出的推力」翻譯成 7 顆關節馬達的指令，以及手臂打直時為什麼會「卡死爆炸（奇異點）」。</p>
+        </div>
+
+        <h3>2.1 順向很簡單，逆向為什麼難？（FK vs. IK）</h3>
+        <ul>
+          <li><strong>順向運動學（FK）</strong>：知道關節角度 $q$，算手掌位置 $p$。像接積木一樣用高中 $\cos/\sin$ 一節一節加起來（例如 2 連桿手臂就是 $x = L_1\cos\theta_1 + L_2\cos(\theta_1+\theta_2)$），永遠只有唯一答案。</li>
+          <li><strong>逆向運動學（IK）</strong>：反過來，給你「手掌想去的目標 $p_{\text{目標}}$」，反推 7 顆馬達角度 $q$。這很麻煩——可能無限多解（手肘亂擺都能摸到），也可能根本伸不到！</li>
+        </ul>
+
+        <h3>2.2 救星登場：雅可比矩陣 $J$（小步移動的「齒輪比換算表」）</h3>
+        <p>與其硬解超複雜的三角方程，機器人學改問一個超簡單的問題：<strong>「如果關節每秒轉速是 $\dot{q}$（字母頭上加一點代表『每秒變多快』），手掌當下的移動速度 $v$ 是多少？」</strong></p>
+
+        <div class="box example">
+          <div class="box-title">🧮 算給你看：2 連桿手臂的真實 2×2 Jacobian 長什麼樣子？</div>
+          <p>對下方互動實驗室的 2 節平面手臂（長度 $L_1, L_2$，角度 $\theta_1, \theta_2$），微調一點角度 $\Delta\theta$ 時，尖端沿圓弧走的距離就是弧長 $L\Delta\theta$，投影到 X/Y 軸就得到確切的 $2\times 2$ 換算表 $J$：</p>
+          <div class="eq-card">
+            $$J = \begin{bmatrix} -L_1\sin\theta_1 - L_2\sin(\theta_1+\theta_2) & -L_2\sin(\theta_1+\theta_2) \\ L_1\cos\theta_1 + L_2\cos(\theta_1+\theta_2) & L_2\cos(\theta_1+\theta_2) \end{bmatrix}, \qquad \det(J) = L_1 L_2 \sin\theta_2$$
+          </div>
+          <p style="margin-bottom:0;">
+            仔細看右邊那個行列式 $\det(J) = L_1 L_2 \sin\theta_2$！當手肘完全打直（$\theta_2 = 0^\circ$）或完全折疊（$\theta_2 = 180^\circ$）時，$\sin\theta_2 = 0$，整個矩陣瞬間「扁掉不能反算」——這就是傳說中的<strong>奇異點（Singularity）</strong>！
+          </p>
+        </div>
+
+        <div class="box math">
+          <div class="box-title">📐 一表兩用！全機器人學最值錢的兩條公式</div>
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="eq-card" style="margin:0;">
+              <div style="font-size:13px; color:#1d4ed8; font-weight:700; margin-bottom:6px;">① 速度翻譯（關節 → 手掌）</div>
+              $$v = J \cdot \dot{q}$$
+              <div style="font-size:12.5px; color:#475569; margin-top:6px;">手掌速度 = 換算表 $J$ × 關節轉速</div>
+            </div>
+            <div class="eq-card" style="margin:0; border-color:#99f6e4;">
+              <div style="font-size:13px; color:#0f766e; font-weight:700; margin-bottom:6px;">② 力學翻譯（手掌 → 7 顆馬達！）</div>
+              $$\tau_{\text{馬達}} = J^T \cdot F$$
+              <div style="font-size:12.5px; color:#475569; margin-top:6px;">馬達扭力 = $J$ 翻面 × 手掌想出的力</div>
+            </div>
+          </div>
+          <details class="deep-dive" style="margin-top:14px; margin-bottom:0;">
+            <summary>進階展開：為什麼「力學翻譯」剛好就是 $J$ 的轉置 $J^T$？（30 秒能量守恆證明）</summary>
+            <div class="deep-body">
+              根據高中物理「功 = 力 × 位移」，馬達做的功必須等於手掌對外做的功（虛功原理）：
+              $$\tau_{\text{馬達}}^T \cdot \Delta q = F^T \cdot \Delta x$$
+              把 $\Delta x = J \cdot \Delta q$ 代入右式得 $\tau_{\text{馬達}}^T \Delta q = (J^T F)^T \Delta q$。對任何微小位移 $\Delta q$ 都成立，直接證得 $\tau_{\text{馬達}} = J^T F$！
+            </div>
+          </details>
+        </div>
+
+        <h3>2.3 倒算關節速度的救命安全墊：阻尼最小平方法（DLS）與零空間</h3>
+        <p>
+          如果我們只看 1 個方向（把矩陣想像成一個普通數字 $j$），原本倒算關節速度是 $\dot{q} = \frac{1}{j} v$。但只要手臂快伸直，靈活度 $j$ 趨近於 $0$，除以 $0$ 就會算出每秒轉幾百圈的暴走指令！怎麼救？在分母加一個小小安全墊 $\lambda^2$：
+        </p>
+        <div class="box math">
+          <div class="box-title">📐 從 1 維小算術看懂 DLS 安全墊（對應 <code>src/controllers/diff_ik.py</code>）</div>
+          <div class="eq-card">
+            $$\text{1 維直覺：}\quad \dot{q} = \frac{1}{j} v \;\;(\text{撞奇異點爆炸!}) \quad\longrightarrow\quad \dot{q} = \frac{j}{j^2 + \lambda^2}\, v \;\;(\text{自動踩煞車!})$$
+          </div>
+          <p style="font-size:14px;">
+            <strong>算給你看</strong>：假設手掌想推進 $v = 0.1\text{ m/s}$，快伸直時靈活度掉到 $j = 0.001$。不加安全墊會算出 $\dot{q} = 100\text{ rad/s}$（每秒狂轉 16 圈！）；只要加上小安全墊 $\lambda = 0.1$，轉速立刻溫順煞成 $\frac{0.001}{0.000001 + 0.01}\times 0.1 \approx 0.01\text{ rad/s}$！<br>
+            把它推廣到 7 軸矩陣，再加上不影響手掌的<strong>零空間手肘回正項</strong>，就是 <code>DiffIKController</code> 的完整公式：
+          </p>
+          <div class="eq-card">
+            $$\dot{q} = \underbrace{J^T (J J^T + \lambda^2 I)^{-1} v_{\text{目標}}}_{\text{手掌走向目標（靠近奇異點自動煞車）}} \;+\; \underbrace{(I - J^+ J)\, k_n (q_0 - q)}_{\text{零空間濾鏡：不動手掌，只把第 7 軸手肘擺舒服}}$$
+          </div>
+          <p style="font-size:13.8px; margin-bottom:0;">
+            <strong>白話看 $(I - J^+ J)$</strong>：先算出讓手肘回到舒適角 $q_0$ 的指令 $k_n(q_0 - q)$，再扣掉其中「會害手掌歪掉」的分量，剩下的就純粹只動手肘、完全<strong>不動手掌</strong>！
+          </p>
+        </div>
+
+        <!-- INTERACTIVE LAB 1 -->
+        <div class="lab" id="lab1">
+          <div class="lab-header">
+            <div class="lab-title">🧪 互動實驗室 1：2 連桿手臂順向運動學 &amp; Jacobian 奇異點探險</div>
+            <span class="lab-badge">拖動滑桿即時計算</span>
+          </div>
+          <div class="challenge-strip">
+            <strong>🎯 動手驗證小挑戰：</strong>① 點擊「逼近奇異點」，觀察紫色橢圓被壓扁成一條線，且純反矩陣轉速狂飆至每秒十幾圈；② 把安全墊 $\lambda$ 從 <code>0.00</code> 拉到 <code>0.10</code>，親眼看 DLS 如何自動幫馬達踩煞車！
+          </div>
+          <div class="lab-grid">
+            <div class="lab-canvas-wrap">
+              <svg id="lab1-svg" viewBox="0 0 380 280" width="100%" height="260" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+            <div class="lab-controls">
+              <div class="preset-btns">
+                <button class="preset-btn" type="button" onclick="setLab1(35, 75, 0.08)">舒適彎曲 (健康)</button>
+                <button class="preset-btn" type="button" onclick="setLab1(25, 2, 0.00)">逼近奇異點 (λ=0 爆炸!)</button>
+                <button class="preset-btn" type="button" onclick="setLab1(25, 2, 0.10)">同姿勢開啟 DLS (λ=0.10)</button>
+              </div>
+              <div class="slider-row">
+                <label>肩膀角度 $\theta_1$ <span class="val" id="l1-t1-val">35°</span></label>
+                <input type="range" id="l1-t1" min="-60" max="150" value="35" step="1">
+              </div>
+              <div class="slider-row">
+                <label>手肘角度 $\theta_2$ <span class="val" id="l1-t2-val">75°</span></label>
+                <input type="range" id="l1-t2" min="-175" max="175" value="75" step="1">
+              </div>
+              <div class="slider-row">
+                <label>DLS 安全墊阻尼 $\lambda$ <span class="val" id="l1-lam-val">0.08</span></label>
+                <input type="range" id="l1-lam" min="0.00" max="0.30" value="0.08" step="0.01">
+              </div>
+              <div class="lab-readout" id="lab1-readout"></div>
+            </div>
+          </div>
+          <p class="lab-note">※ 紫色「可操作度橢圓」顯示手掌往各方向移動的容易程度；最扁那條短軸長度（最小奇異值 $\sigma_2$）越接近 $0$，代表往那個方向越推不動！</p>
+        </div>
+
+        <div class="box lesson">
+          <div class="box-title">🔧 專案實戰踩坑心得：為什麼 Phase 6 嚴格禁止 RL 搭配位置控制（<code>DiffIK</code>）？</div>
+          <p style="margin-bottom:0;">
+            <code>DiffIKController</code>（Phase 1 實作）在空中追蹤目標又準又快，因為它的底層馬達被設定成「極硬的位置伺服」（死命鎖死關節角度，硬度高達 <code>kp = 4500 N·m/rad</code>）。但在 Phase 6 規劃前的壓力測試中，我們發現只要插銷卡在孔緣、指令卻繼續往前多要 3 mm，<code>DiffIK</code> 就會瞬間硬頂出 <strong><code>150.7 N</code></strong>（約 15 公斤重壓！）的壓碎力；而下一章的虛擬彈簧力矩控制只會溫柔停在 <strong><code>6–15 N</code></strong>。因此接觸型 AI 裝配必須禁用位置模式，改用力矩阻抗控制！
+          </p>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 3: IMPEDANCE CONTROL, DUAL-RATE, OSIM & ACTIVE RCC -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch3">
+        <div class="chapter-header">
+          <span class="chapter-tag teal">CHAPTER 3 · 柔順接觸力學（對應 Phase 2–3 &amp; Phase 5.2）</span>
+          <h2>為什麼硬碰硬會撞壞東西？（雙頻心跳、虛擬彈簧與順應中心 RCC）</h2>
+          <p class="chapter-goal">讀完本章你會徹底搞懂：機械手臂的「50 Hz 大腦 × 500 Hz 反射」雙速心跳、怎樣用彈簧公式讓堅硬的金屬手臂變得溫柔，以及 Active RCC 如何用軟體把「卡死」變成「自動扶正」。</p>
+        </div>
+
+        <h3 id="ch3-heartbeat">3.1 先認識系統的「雙速心跳」：50 Hz 大腦 × 500 Hz 物理反射</h3>
+        <p>
+          後面各章你會常看到「50 Hz」、「500 Hz」、「10 個子步」、「16 步 = 0.32 秒」。它們其實是一套非常直覺的<strong>雙圈節拍</strong>：就像人類大腦每秒只思考幾次方向，但肌肉與神經反射卻是毫秒級運作的！
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 175" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="50 Hz 策略大腦與 500 Hz 阻抗物理子步雙頻迴圈圖">
+            <defs>
+              <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0f766e"/>
+              </marker>
+            </defs>
+            <!-- Outer loop box -->
+            <rect x="14" y="14" width="276" height="146" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+            <text x="152" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#1d4ed8">🧠 外圈：策略大腦 (50 Hz)</text>
+            <text x="152" y="64" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e3a8a">每 0.02 秒 (20 ms) 思考 1 次</text>
+            <text x="152" y="90" text-anchor="middle" font-size="12" fill="#475569">螺旋／導納／AI 神經網路</text>
+            <text x="152" y="109" text-anchor="middle" font-size="12" fill="#475569">更新一次目標位姿與軟硬度</text>
+            <text x="152" y="138" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1d4ed8">所以 16 步觸覺記憶 = 0.32 秒！</text>
+
+            <line x1="290" y1="87" x2="338" y2="87" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-t)"/>
+            <text x="314" y="76" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">下目標</text>
+
+            <!-- Inner loop box -->
+            <rect x="342" y="14" width="464" height="146" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.6"/>
+            <text x="574" y="40" text-anchor="middle" font-size="14" font-weight="800" fill="#0f766e">⚡ 內圈：阻抗反射 ＋ MuJoCo 物理模擬 (500 Hz)</text>
+            <text x="574" y="64" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115e59">每 0.002 秒 (2 ms) 算 1 次彈簧力與碰撞 → 每次大腦步內跑 10 個子步！</text>
+
+            <!-- 10 substep ticks -->
+            <g transform="translate(372, 82)">
+              <rect x="0" y="0" width="34" height="28" rx="4" fill="#0f766e"/><text x="17" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">1</text>
+              <rect x="40" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="57" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">2</text>
+              <rect x="80" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="97" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">3</text>
+              <rect x="120" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="137" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">4</text>
+              <rect x="160" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="177" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">5</text>
+              <rect x="200" y="0" width="34" height="28" rx="4" fill="#0f766e"/><text x="217" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">6</text>
+              <rect x="240" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="257" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">7</text>
+              <rect x="280" y="0" width="34" height="28" rx="4" fill="#e11d48"/><text x="297" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="800">8!</text>
+              <rect x="320" y="0" width="34" height="28" rx="4" fill="#14b8a6"/><text x="337" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">9</text>
+              <rect x="360" y="0" width="38" height="28" rx="4" fill="#14b8a6"/><text x="379" y="19" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">10</text>
+            </g>
+            <text x="574" y="138" text-anchor="middle" font-size="11.5" fill="#475569">
+              為何看 500 Hz 尖峰力？第 8 子步（紅格）可能瞬間撞擊，不能只看第 10 格！
+            </text>
+          </svg>
+          <figcaption>圖 3.1：雙頻迴圈架構。大腦每 20 ms 思考一次，但底層控制器與物理引擎每 2 ms 執行一次（10 個子步）；本專案紀錄「10 個子步裡最大的瞬間撞擊力」稱為 <strong>500 Hz 峰值力</strong>，不讓任何隱形撞擊溜走。</figcaption>
+        </figure>
+
+        <h3>3.2 幫手臂裝上「軟體虛擬彈簧＋汽車避震器」（阻抗控制）</h3>
+        <div class="box intuition">
+          <div class="box-title">💡 生活直覺：用鐵棒擦玻璃 vs. 用海綿擦玻璃</div>
+          <p style="margin-bottom:0;">
+            拿一根剛硬的鐵棒去貼緊玻璃，手只要往前多偏 <strong>1 mm</strong>，玻璃馬上裂掉。換成海綿，就算多偏 <strong>3 mm</strong>，海綿只會溫柔壓扁，對玻璃只產生輕輕幾牛頓的推力！<br>
+            <strong>任務空間阻抗控制（Task-Space Impedance Control）</strong>就是用程式在「目標位置」與「現在手掌」之間架設一根虛擬彈簧＋避震器，算出溫柔的虛擬力 $F_{\text{虛擬}}$，再用第 2 章的免費翻譯機 $\tau_{\text{馬達}} = J^T F_{\text{虛擬}}$ 交給 7 顆馬達直接出力！
+          </p>
+        </div>
+
+        <div class="box math">
+          <div class="box-title">📐 阻抗控制核心公式（<code>src/controllers/task_impedance.py</code>）</div>
+          <div class="eq-card">
+            $$F_{\text{虛擬}} = k \cdot \underbrace{(p_{\text{目標}} - p_{\text{現在}})}_{\text{位置誤差 } e} \;-\; d \cdot v_{\text{現在}} \qquad\Longrightarrow\qquad \tau_{\text{馬達}} = J^T F_{\text{虛擬}} + \tau_{\text{零空間}}$$
+          </div>
+          <div class="eq-legend">
+            <div class="eq-legend-item"><strong>$k$（剛度，N/m）</strong>：彈簧多硬。專案預設平移 $600\text{ N/m}$、旋轉 $45\text{ N}\cdot\text{m/rad}$。</div>
+            <div class="eq-legend-item"><strong>$d = 2\zeta\sqrt{m k}$（阻尼）</strong>：靠「阻尼比 $\zeta$」決定避震手感（見下表）。</div>
+            <div class="eq-legend-item"><strong>牽繩限幅（Leashing）</strong>：強制限制誤差 $|e| \le \text{leash}$（例如 3 mm），從物理上鎖死最大推力絕不超過 $k \cdot \text{leash}$！</div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>阻尼比 $\zeta$ 的大小</th><th>汽車避震器比喻</th><th>插銷撞到孔座的物理反應</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>$\zeta &lt; 1$（欠阻尼，如 0.2）</strong></td><td>避震器壞掉的彈簧車</td><td>撞上孔面後像皮球一樣反覆彈跳震盪，產生多次高衝擊波峰</td></tr>
+              <tr><td><strong>$\zeta \approx 0.9\text{–}1.0$（臨界阻尼）</strong></td><td>調校完美的跑車避震 ✅</td><td><strong>最快速度穩穩停住，而且完全不反彈！</strong>（本專案標準設定）</td></tr>
+              <tr><td><strong>$\zeta &gt; 1$（過阻尼，如 1.5）</strong></td><td>掉進濃蜂蜜裡的湯匙</td><td>不會彈跳，但反應黏滯拖泥帶水，插拔變慢</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="box example">
+          <div class="box-title">🧮 算給你看：牽繩限幅怎麼保住零件不被壓碎？</div>
+          <p style="margin-bottom:0;">
+            設手腕剛度 $k = 600\text{ N/m}$、牽繩上限 $\text{leash} = 3\text{ mm} = 0.003\text{ m}$。就算插銷撞到剛性鋼板完全卡停（$v=0$），虛擬彈簧被拉滿時推力最多只有 $F_{\max} = 600 \times 0.003 = \mathbf{1.8\text{ N}}$（大約兩顆蘋果放在手上的重量）！反觀沒有柔順控制的 <code>DiffIK</code>，同樣 3 mm 就硬頂出 <strong><code>150.7 N</code></strong>！
+          </p>
+        </div>
+
+        <!-- INTERACTIVE LAB 2 -->
+        <div class="lab" id="lab2">
+          <div class="lab-header">
+            <div class="lab-title">🧪 互動實驗室 2：撞牆彈簧模擬器（剛度 $k$ × 阻尼比 $\zeta$ × 牽繩限幅）</div>
+            <span class="lab-badge">真實 500 Hz 碰撞模擬</span>
+          </div>
+          <div class="challenge-strip">
+            <strong>🎯 動手驗證小挑戰：</strong>① 點「阻尼不足 (彈跳!)」看插銷撞牆後如何反覆彈跳出多個波峰；② 把阻尼比 $\zeta$ 往右拉到 <code>0.95</code>，看彈跳瞬間歸零；③ 點「過硬控制」，體會失去牽繩限幅時接觸力如何瞬間飆破 80 N！
+          </div>
+          <div class="lab-grid">
+            <div class="lab-canvas-wrap">
+              <canvas id="lab2-canvas" width="440" height="255" style="width:100%; height:auto; display:block;"></canvas>
+            </div>
+            <div class="lab-controls">
+              <div class="preset-btns">
+                <button class="preset-btn" type="button" onclick="setLab2(600, 0.95, 3)">柔順安全 (Impedance)</button>
+                <button class="preset-btn" type="button" onclick="setLab2(600, 0.15, 10)">阻尼不足 (彈跳!)</button>
+                <button class="preset-btn" type="button" onclick="setLab2(4500, 0.90, 20)">過硬控制 (危險高力!)</button>
+              </div>
+              <div class="slider-row">
+                <label>虛擬彈簧剛度 $k$ <span class="val" id="l2-k-val">600 N/m</span></label>
+                <input type="range" id="l2-k" min="150" max="4500" value="600" step="50">
+              </div>
+              <div class="slider-row">
+                <label>阻尼比 $\zeta$（避震器） <span class="val" id="l2-z-val">0.95</span></label>
+                <input type="range" id="l2-z" min="0.10" max="1.60" value="0.95" step="0.05">
+              </div>
+              <div class="slider-row">
+                <label>牽繩上限 $\text{leash}$ <span class="val" id="l2-l-val">3.0 mm</span></label>
+                <input type="range" id="l2-l" min="1.0" max="20.0" value="3.0" step="0.5">
+              </div>
+              <div class="lab-readout" id="lab2-readout"></div>
+            </div>
+          </div>
+        </div>
+
+        <h3>3.3 手臂伸長與縮短時「手感重量不同」？（操作空間慣量 OSIM）</h3>
+        <p>
+          握在長拖把<strong>中間</strong>左右甩很輕盈，握在<strong>尾端</strong>揮起來卻覺得特別沉重。機械手臂打橫伸直（Phase 5.2）與縮回來時，手掌在不同方向感受到的「等效慣量（重量）」也差好幾倍！
+        </p>
+        <p>
+          因此 Phase 5.2 把 1 維避震公式 $d = 2\zeta\sqrt{m k}$ 升級成 6 維版本——根據手臂當下姿勢即時算出 6 個方向的真實等效重量矩陣 $\Lambda$（書上稱 <strong>OSIM，操作空間慣量矩陣</strong>），自動幫比較沉重的方向加厚避震阻尼 $D$（各方向獨立時正好就是 $d_i = 2\zeta\sqrt{\Lambda_i k_i}$），確保手臂不管怎麼伸展都不會發抖！
+        </p>
+        <details class="deep-dive">
+          <summary>進階展開：<code>task_impedance.py</code> 裡 6 維雙對角化阻尼的精確矩陣公式（Albu-Schäffer 2003）</summary>
+          <div class="deep-body">
+            從關節空間慣量矩陣 $M(q)$ 投影到手掌空間得 $\Lambda = (J M^{-1} J^T)^{-1}$。因 6×6 矩陣 $\Lambda$ 與 $K$ 一般不可交換，直接寫 $\frac{1}{2}(\Lambda^{1/2}K^{1/2}+K^{1/2}\Lambda^{1/2})$ 不保證正定穩定；本專案採用與實作（Cholesky 雙對角化 $D_W = 2\zeta(LU)\Sigma^{1/2}(LU)^T$）嚴格等價的對稱正定形式：
+            $$D_W = 2\zeta\,\Lambda^{1/2}\big(\Lambda^{-1/2} K \Lambda^{-1/2}\big)^{1/2}\Lambda^{1/2}$$
+            保證任何剛度與任何姿態下阻尼皆嚴格耗散能量（被動穩定），且不會發生模態交叉失穩。
+          </div>
+        </details>
+
+        <h3>3.4 裝配力學最迷人的魔法：主動遠端順應中心（Active RCC）</h3>
+        <p>
+          工業界為了讓插銷好插，常會在孔口邊緣削出一圈 45° 斜坡，叫做<strong>導角（Chamfer）</strong>。但就算有導角，如果只把手腕（TCP）當作虛擬彈簧的旋轉支點，插銷一撞上斜坡反而會被<strong>「掰歪」進孔並卡死在孔壁</strong>！這就是傳奇工程師 Whitney（1982）揭示的雙階段力學奇蹟：把旋轉支點從手腕<strong>搬到插銷最尖端 $C$</strong>！
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 268" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="手腕旋轉中心導致導角掰歪卡死 vs 尖端 Active RCC 純平移入孔對比圖">
+            <!-- Left Panel: Pivot at Wrist -->
+            <rect x="14" y="14" width="386" height="240" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5"/>
+            <text x="207" y="40" text-anchor="middle" font-size="14.5" font-weight="800" fill="#9f1239">❌ 錯誤支點：彈簧中心在「手腕 TCP」</text>
+            <path d="M 105 172 L 154 172 L 172 192 L 172 232 L 242 232 L 242 192 L 260 172 L 309 172 L 309 242 L 105 242 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+            <g transform="translate(178, 126) rotate(-12)">
+              <rect x="-14" y="-52" width="28" height="114" rx="3" fill="#64748b"/>
+              <circle cx="0" cy="-42" r="7" fill="#dc2626" stroke="#ffffff" stroke-width="2"/>
+            </g>
+            <text x="204" y="84" font-size="12" font-weight="700" fill="#dc2626">支點高高在上 (手腕)</text>
+            <line x1="126" y1="184" x2="174" y2="184" stroke="#ea580c" stroke-width="3"/>
+            <polygon points="181,184 170,178 170,190" fill="#ea580c"/>
+            <text x="28" y="178" font-size="11.5" font-weight="700" fill="#c2410c">左導角反力 F</text>
+            <!-- FIXED: Exact CCW torque arrow from 5 o'clock sweeping upward to 3 o'clock! -->
+            <path d="M 200 164 A 38 38 0 0 0 220 132" fill="none" stroke="#be123c" stroke-width="2.6"/>
+            <polygon points="222,126 213,134 224,137" fill="#be123c"/>
+            <text x="236" y="124" font-size="12" font-weight="700" fill="#be123c">長力臂產生逆時針扭力！</text>
+            <text x="236" y="142" font-size="11.5" fill="#9f1239">棒子被「掰歪」進孔</text>
+            <text x="236" y="158" font-size="11.5" font-weight="800" fill="#be123c">→ 撞右側孔壁卡死！</text>
+
+            <!-- Right Panel: Pivot at Tip -->
+            <rect x="420" y="14" width="386" height="240" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+            <text x="613" y="40" text-anchor="middle" font-size="14.5" font-weight="800" fill="#166534">✅ 正確支點：Active RCC 移到「插銷尖端」</text>
+            <path d="M 511 172 L 560 172 L 578 192 L 578 232 L 648 232 L 648 192 L 666 172 L 715 172 L 715 242 L 511 242 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+            <g transform="translate(584, 126)">
+              <rect x="-14" y="-52" width="28" height="114" rx="3" fill="#0f766e"/>
+              <circle cx="0" cy="58" r="7" fill="#16a34a" stroke="#ffffff" stroke-width="2"/>
+            </g>
+            <line x1="532" y1="184" x2="570" y2="184" stroke="#ea580c" stroke-width="3"/>
+            <polygon points="577,184 566,178 566,190" fill="#ea580c"/>
+            <text x="434" y="178" font-size="11.5" font-weight="700" fill="#c2410c">同樣的導角力 F</text>
+            <line x1="604" y1="126" x2="640" y2="126" stroke="#15803d" stroke-width="2.8"/>
+            <polygon points="647,126 636,120 636,132" fill="#15803d"/>
+            <text x="654" y="116" font-size="12" font-weight="800" fill="#15803d">力臂 r = 0！</text>
+            <text x="654" y="134" font-size="11.5" fill="#166534">零扭轉、純水平滑入</text>
+            <text x="654" y="150" font-size="11.5" font-weight="800" fill="#15803d">筆直對齊洞口！</text>
+            <text x="614" y="214" text-anchor="middle" font-size="11.5" font-weight="800" fill="#15803d">支點 C 就在尖端</text>
+          </svg>
+          <figcaption>圖 3.2：Active RCC（主動遠端順應中心）原理。過去工廠要花數萬元在手腕加裝機械橡膠彈簧頭，Phase 5.2 用 2 行純軟體力矩移轉就能在任意姿勢動態模擬它！</figcaption>
+        </figure>
+
+        <div class="box math">
+          <div class="box-title">📐 Active RCC 的 2 行軟體移轉公式 ＋ 數字實算</div>
+          <p>只要在尖端順應中心 $C$（位於手腕沿移轉向量 $r_{\text{移轉}}$ 處）算出推力 $F_C$ 與扭力 $\tau_C$，換算回手腕（TCP）只要補上一項高中槓桿外積：</p>
+          <div class="eq-card">
+            $$F_{\text{腕}} = F_C \qquad,\qquad \tau_{\text{腕}} = \tau_C + r_{\text{移轉}} \times F_C$$
+          </div>
+          <p style="font-size:14px; margin-bottom:0;">
+            <strong>算給你看</strong>：插銷長 $0.10\text{ m}$，左導角給尖端 $6\text{ N}$ 向右推力。若支點留在手腕，接觸點距離支點力臂 $r_{\text{臂}} = 0.10\text{ m}$，會產生 $0.10 \times 6 = \mathbf{0.60\text{ N}\cdot\text{m}}$ 的有害掰歪扭力；把支點搬到尖端後，力臂 $r_{\text{臂}} = \mathbf{0\text{ m}}$，歪斜扭力瞬間歸零！更棒的是進孔後如果插銷微歪撞到上方孔緣，支點在下方反倒讓力矩<strong>正負號翻轉成「自動扶正」</strong>——馬上在下方實驗室親自拉拉看！
+          </p>
+        </div>
+
+        <!-- INTERACTIVE LAB 3 -->
+        <div class="lab" id="lab3">
+          <div class="lab-header">
+            <div class="lab-title">🧪 互動實驗室 3：Active RCC 雙階段視覺化（消除掰歪 → 孔內力矩反轉扶正！）</div>
+            <span class="lab-badge">拖動支點看符號翻轉</span>
+          </div>
+          <div class="challenge-strip">
+            <strong>🎯 動手驗證小挑戰：</strong>① 先在「<strong>階段 A：撞導角</strong>」把支點從手腕 (<code>0 mm</code>) 拉到尖端 (<code>100 mm</code>)，看有害掰歪力矩歸零；② 切換到「<strong>階段 B：入孔撞孔緣</strong>」再拖動支點，親眼看力矩在 <code>75 mm</code> 穿過 0 點並<strong>正負號反轉成綠色自動扶正</strong>！
+          </div>
+          <div class="lab-grid">
+            <div class="lab-canvas-wrap">
+              <svg id="lab3-svg" viewBox="0 0 380 275" width="100%" height="255" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+            <div class="lab-controls">
+              <div class="mode-switch">
+                <button class="mode-btn active" id="l3-mode-a" type="button" onclick="setLab3Mode('A')">階段 A：撞導角 (歸零)</button>
+                <button class="mode-btn" id="l3-mode-b" type="button" onclick="setLab3Mode('B')">階段 B：入孔撞緣 (反轉扶正!)</button>
+              </div>
+              <div class="preset-btns">
+                <button class="preset-btn" type="button" onclick="setLab3(0)">支點在手腕 (0 mm · 卡死)</button>
+                <button class="preset-btn" type="button" onclick="setLab3(100)">支點在尖端 (100 mm · Active RCC!)</button>
+              </div>
+              <div class="slider-row">
+                <label>虛擬支點 C 距手腕位置（0=手腕, 100=尖端） <span class="val" id="l3-c-val">0 mm</span></label>
+                <input type="range" id="l3-c" min="0" max="105" value="0" step="1">
+              </div>
+              <div class="slider-row">
+                <label>接觸側向推力強度 $F$ <span class="val" id="l3-f-val">6.0 N</span></label>
+                <input type="range" id="l3-f" min="2" max="12" value="6" step="0.5">
+              </div>
+              <div class="lab-readout" id="lab3-readout"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="box lesson">
+          <div class="box-title">🔧 專案實戰踩坑心得（Phase 5.2 與 Phase 6.1 的精度與提速故事）</div>
+          <ul style="margin-bottom:0;">
+            <li><strong>小數點第 16 位四捨五入也能差出 0.5 N！</strong>：Phase 5.2 加上 Active RCC 時，把原本合併相乘的 <code>J^T @ (f1 + f2)</code> 拆成兩項再相加，沒想到電腦浮點數最後一位的微小捨入差（專業術語叫 1-ULP），在高速碰撞放大下讓 Phase 3 測試峰值力從 15.9 N 飄到 16.52 N！後來規定未啟用 RCC 時維持完全相同的乘法順序，全部既有測試才 100% 數值一致通過。</li>
+            <li><strong>讓訓練快近一倍的聰明快取（Phase 6.1）</strong>：訓練 AI 前我們測量耗時，發現重接觸一步花 <code>3.31 ms</code>，其中光 10 個子步裡重複算 10 次 OSIM 慣量矩陣就吃掉 <strong>53%</strong>！因為手臂在短短 0.01 秒（5 個子步）內姿態幾乎沒動，我們加入參數 <code>inertia_update_stride = 5</code> 每 5 子步才重算一次慣量，加上單趟接觸檢查，單核立刻提速至 <strong><code>1.92 ms/step</code></strong>，且誤差小於 $10^{-12}$！</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 4: FORCE SENSING, GRAVITY COMP & CLASSICAL DOCKING -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch4">
+        <div class="chapter-header">
+          <span class="chapter-tag amber">CHAPTER 4 · 觸覺與經典盲插策略（對應 Phase 2–4 &amp; Phase 5.3）</span>
+          <h2>閉上眼睛後怎麼「摸」出孔在哪裡？（力覺校正與盲插三劍客）</h2>
+          <p class="chapter-goal">讀完本章你會懂：6 維力覺從哪來、為什麼打橫插拔會出現「幽靈重力」與 3 姿態校正原理、阻抗與導納的絕妙對偶、無視覺如何靠 Contact Latch 算深度，以及三大經典盲插演算法。</p>
+        </div>
+
+        <h3>4.1 機器人的「觸覺神經」：6D 力旋量（Wrench）與雙通道感測</h3>
+        <p>
+          手腕感測器回報的 <strong>6 個數字</strong>合稱<strong>力旋量（Wrench）</strong>：前 3 個是三方向<strong>推力 $(F_x, F_y, F_z)$</strong>（牛頓 N），後 3 個是繞三軸<strong>扭力 $(\tau_x, \tau_y, \tau_z)$</strong>（N·m）。本專案在 <code>src/sim/sensors.py</code> 同時提供兩條完全獨立的觸覺通道：
+        </p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>通道 A：手腕六軸力感測器（<code>wrench_ft</code>）</h4>
+            <p style="font-size:14px; margin-bottom:0;">
+              在手腕連接盤（工程上叫<strong>法蘭 Flange</strong>）裝一顆像精密電子秤的感測器。靈敏度最高、不受馬達摩擦力干擾，但容易受工具重量與零點漂移（Bias）影響。
+            </p>
+          </div>
+          <div class="mini-card">
+            <h4>通道 B：關節扭力反推（<code>wrench_jac</code>）</h4>
+            <p style="font-size:14px; margin-bottom:0;">
+              把第 2 章的 $\tau_{\text{馬達}} = J^T F$ 倒過來算！讀出 7 顆馬達感受到的外部阻礙扭力 $\tau_{\text{外}}$，用偽反矩陣反推 $F \approx (J^T)^+ \tau_{\text{外}}$——連手腕感測器都不用買，在 Phase 4 垂直標準測試照樣拿 <strong>100%</strong>！
+            </p>
+          </div>
+        </div>
+
+        <h3>4.2 Phase 5 的震撼彈：為什麼「打橫插」力覺會突然多出幽靈重力？</h3>
+        <div class="box intuition">
+          <div class="box-title">💡 生活直覺：把保溫杯從「直立」改成「平舉」</div>
+          <p style="margin-bottom:0;">
+            以真實機械手臂掛載夾爪＋插銷（總重約 $0.7\text{ kg} \approx 7\text{ N}$）為例：如果手腕永遠垂直朝下，這股重量永遠壓在同一個方向，開機「歸零（Tare）」一次就消掉了。<br>
+            但只要手腕轉向打橫，<strong>地心引力永遠垂直指向地板</strong>，它在感測器自己的座標裡卻不斷轉向，而且重心偏離感測器中心還會多出一股下墜槓桿力矩 $r_{\text{質心}} \times mg$！（本專案模擬預設無夾爪直裝插銷重 $0.07\text{ kg}$，並在 <code>horizontal_payload_err</code> 場景中直接注入高達 $\pm 50\text{ g}$、質心偏 $15\text{ mm}$ 的未知載荷誤差考驗系統！）如果不校正，插銷還在半空中就會以為撞牆！
+          </p>
+        </div>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 218" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="重力偏壓補償：body_frame 與 3 姿態 multi_pose_lsq 對比">
+            <rect x="14" y="14" width="380" height="190" rx="10" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5"/>
+            <text x="204" y="38" text-anchor="middle" font-size="14" font-weight="800" fill="#92400e">方法 A：零耗時 body_frame（固定姿態歸零）</text>
+            <rect x="70" y="76" width="54" height="36" rx="5" fill="#475569"/>
+            <text x="97" y="99" text-anchor="middle" font-size="11" fill="#fff" font-weight="700">F/T</text>
+            <rect x="124" y="85" width="95" height="18" rx="3" fill="#3b82f6"/>
+            <circle cx="176" cy="94" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+            <line x1="176" y1="99" x2="176" y2="148" stroke="#dc2626" stroke-width="2.6"/>
+            <polygon points="176,154 171,144 181,144" fill="#dc2626"/>
+            <text x="188" y="140" font-size="12" font-weight="700" fill="#dc2626">重力 mg（產生下墜力矩）</text>
+            <text x="204" y="180" text-anchor="middle" font-size="12" fill="#475569">✅ 0 秒啟動：適合已知精確重量、幾乎不翻轉</text>
+
+            <rect x="416" y="14" width="390" height="190" rx="10" fill="#f0fdfa" stroke="#99f6e4" stroke-width="1.5"/>
+            <text x="611" y="38" text-anchor="middle" font-size="14" font-weight="800" fill="#115e59">方法 B：3 姿態自由空間辨識 multi_pose_lsq</text>
+            <g transform="translate(452, 94)">
+              <rect x="-18" y="-8" width="44" height="16" rx="3" fill="#0f766e"/>
+              <text x="4" y="32" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">姿態 1 (平)</text>
+            </g>
+            <g transform="translate(546, 94) rotate(-25)">
+              <rect x="-18" y="-8" width="44" height="16" rx="3" fill="#0284c7"/>
+            </g>
+            <text x="550" y="126" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0284c7">姿態 2 (抬頭)</text>
+            <g transform="translate(646, 94) rotate(25)">
+              <rect x="-18" y="-8" width="44" height="16" rx="3" fill="#7c3aed"/>
+            </g>
+            <text x="650" y="126" text-anchor="middle" font-size="11.5" font-weight="700" fill="#7c3aed">姿態 3 (側歪)</text>
+            <text x="744" y="92" text-anchor="middle" font-size="12" font-weight="800" fill="#0f766e">→ 一次解出</text>
+            <text x="744" y="110" text-anchor="middle" font-size="12" font-weight="800" fill="#0f766e">10 個未知數!</text>
+            <text x="611" y="158" text-anchor="middle" font-size="12" fill="#475569">解出：真實質量 m (1) + 質心矩 m·c (3) + 6 軸零點偏壓 (6)</text>
+            <text x="611" y="180" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">✅ 實測僅需 3.9 秒，把殘餘假力壓到 0.123 N！</text>
+          </svg>
+          <figcaption>圖 4.1：感測器零點偏壓「跟著手腕轉」，但地心引力「永遠指向地板」——只要在空中輕輕擺 3 個角度，就能用線性代數把這兩股力量完美拆開！</figcaption>
+        </figure>
+
+        <div class="box math">
+          <div class="box-title">📐 為什麼擺 3 個姿勢就能解出 10 個未知數？（10 維版高中「最佳趨勢線」）</div>
+          <p>
+            在空中沒碰東西時，感測器量到的 6 個數字 = <strong>固定零點偏壓 $b$（6 數）</strong> ＋ <strong>重力項（由質量 $m$ 與合併變數「質心矩 $h = m\cdot c$」共 4 數線性組合而成）</strong>。把合併後的 10 個未知數排成向量 $\theta$，擺 3 個不同角度就拿到 $3 \times 6 = 18$ 條線性方程式 $A\theta = w_{\text{量測}}$！<br>
+            就像高中做實驗點了 18 個帶雜訊的點、要畫一條「誤差平方和最小」的最佳趨勢線，<strong>線性最小平方法</strong>一行就解出最精準的 10 個參數：
+          </p>
+          <div class="eq-card">
+            $$\hat{\theta} = (A^T A)^{-1} A^T w_{\text{量測}}$$
+          </div>
+          <p style="font-size:13.8px; margin-bottom:0;">
+            實測在 <code>horizontal_payload_err</code> 場景中，這套 3 姿態辨識僅花 <code>3.92 秒</code>，就把懸浮交接時的殘餘幽靈推力壓低到 <strong><code>0.123 N</code></strong>（約 12 公克重）！
+          </p>
+        </div>
+
+        <h3 id="ch4-algos">4.3 兩個關鍵橋樑觀念：阻抗 ↔ 導納對偶，與「閉眼怎麼量插多深？」</h3>
+
+        <div class="grid-2">
+          <div class="box math" style="margin:0;">
+            <div class="box-title">📐 阻抗 vs. 導納：剛好一正一反！</div>
+            <p style="font-size:14px; margin-bottom:8px;">
+              • <strong>第 3 章阻抗（Impedance）</strong>：量位移誤差 → 算出溫柔推力（$F = k \cdot e$），像彈簧。<br>
+              • <strong>第 4 章導納（Admittance）</strong>：反過來！<strong>量接觸推力 → 算出目標該往哪退讓移動</strong>：
+            </p>
+            <div class="eq-card" style="margin:6px 0; padding:8px;">
+              $$v_{\text{目標}} = K_f \cdot (F - F_{\text{目標}})$$
+            </div>
+            <p style="font-size:13.5px; margin-bottom:0;">
+              只要外界推我超過 $F_{\text{目標}}$，我就順著外力退讓或滑動，這就是「順藤摸瓜」的本質！
+            </p>
+          </div>
+
+          <div class="box math" style="margin:0;">
+            <div class="box-title">📐 Contact Latch：沒攝影機怎麼知道插多深？</div>
+            <p style="font-size:14px; margin-bottom:8px;">
+              孔座可能有 $\pm 2\text{ mm}$ 高低誤差，不能直接靠絕對高度判斷深度！解法超直覺——<strong>接觸鎖存（Contact Latch）</strong>：<br>
+              當軸向推力連續 2 步超過 $0.9\text{ N}$ 時，立刻把當下孔口端面高度記為「起跑線 $w_{\text{觸}}$」，之後的相對插入深度就是：
+            </p>
+            <div class="eq-card" style="margin:6px 0; padding:8px;">
+              $$d_{\text{相對}} = \max\!\big(0,\; w_{\text{觸}} - w_{\text{尖端}}\big)$$
+            </div>
+            <p style="font-size:13.5px; margin-bottom:0;">
+              不管孔座抬高還是壓低幾毫米，只要一摸到端面就自動歸零起算，<strong>100% 無視覺、零真值洩漏</strong>！
+            </p>
+          </div>
+        </div>
+
+        <h3>4.4 經典無視覺盲插三劍客（Phase 3 → Phase 5.3 的演進）</h3>
+        <p>靠著上面這些基礎，我們先後打造了三套經典「規則式（寫成步驟切換表，稱為<strong>狀態機 State Machine</strong>）」盲插策略，每一套都在解決前一套的死穴：</p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 256" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="三大經典盲插策略：螺旋搜尋、導納對齊、主動傾角對齊">
+            <rect x="12" y="14" width="252" height="228" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+            <text x="138" y="38" text-anchor="middle" font-size="14" font-weight="800" fill="#1e40af">① 螺旋搜尋 SpiralSearch</text>
+            <path d="M 138 114 m 0 0 c 4 0 6 4 4 8 c -4 6 -12 6 -16 0 c -6 -8 -4 -20 6 -24 c 12 -6 26 -2 30 12 c 6 16 -2 34 -18 38 c -20 6 -40 -4 -44 -24 c -6 -24 8 -46 32 -50" fill="none" stroke="#2563eb" stroke-width="2.4"/>
+            <circle cx="168" cy="106" r="10" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="3,2"/>
+            <text x="179" y="100" font-size="11" font-weight="700" fill="#1d4ed8">孔!</text>
+            <text x="138" y="176" text-anchor="middle" font-size="11.8" fill="#334155">公式：r = b · θ（蚊香掃描）</text>
+            <text x="138" y="194" text-anchor="middle" font-size="11.5" fill="#475569">線距 pitch 必須小於捕獲半徑才不會跳過孔</text>
+            <text x="138" y="213" text-anchor="middle" font-size="11.5" fill="#15803d">✅ 圓柱極穩（水平/30° 100%）</text>
+            <text x="138" y="231" text-anchor="middle" font-size="11.5" fill="#be123c">❌ 慢（27s），遇矩形偏 15° → 0%</text>
+
+            <rect x="284" y="14" width="252" height="228" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+            <text x="410" y="38" text-anchor="middle" font-size="14" font-weight="800" fill="#166534">② 6D 導納對齊 Admittance</text>
+            <path d="M 332 124 L 368 124 L 382 140 L 382 164 L 438 164 L 438 140 L 452 124 L 488 124" fill="none" stroke="#475569" stroke-width="2.5"/>
+            <rect x="354" y="70" width="26" height="54" rx="2" fill="#16a34a" opacity="0.85"/>
+            <line x1="382" y1="102" x2="416" y2="102" stroke="#d97706" stroke-width="2.8"/>
+            <polygon points="423,102 412,96 412,108" fill="#d97706"/>
+            <text x="430" y="94" font-size="11.5" font-weight="700" fill="#b45309">聽力矩滑向孔心</text>
+            <text x="410" y="182" text-anchor="middle" font-size="11.8" fill="#334155">CoP 辨位 + Swing×Twist + 扭轉抖動</text>
+            <text x="410" y="213" text-anchor="middle" font-size="11.5" fill="#15803d">✅ Phase 5 六關全通 72/72 (100%)</text>
+            <text x="410" y="231" text-anchor="middle" font-size="11.5" fill="#be123c">❌ 無導角鋒利孔僅 33% (2/6)</text>
+
+            <rect x="556" y="14" width="252" height="228" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+            <text x="682" y="38" text-anchor="middle" font-size="14" font-weight="800" fill="#6d28d9">③ 主動傾角對齊 TiltAlign</text>
+            <path d="M 604 132 L 656 132 L 656 166 L 712 166 L 712 132 L 760 132" fill="none" stroke="#475569" stroke-width="2.5"/>
+            <g transform="translate(674, 106) rotate(14)">
+              <rect x="-13" y="-44" width="26" height="72" rx="2" fill="#7c3aed" opacity="0.88"/>
+            </g>
+            <path d="M 702 70 A 28 28 0 0 0 676 60" fill="none" stroke="#15803d" stroke-width="2.4"/>
+            <polygon points="670,61 680,56 680,66" fill="#15803d"/>
+            <text x="710" y="78" font-size="11" font-weight="700" fill="#15803d">勾住再扶正!</text>
+            <text x="682" y="176" text-anchor="middle" font-size="11.8" fill="#334155">預傾 6° 讓底緣低 0.42 mm 先勾住銳緣</text>
+            <text x="682" y="194" text-anchor="middle" font-size="11.5" fill="#475569">繞尖端扶正時橫向有效投影縮小更易入孔</text>
+            <text x="682" y="213" text-anchor="middle" font-size="11.5" fill="#15803d">✅ 無導角圓柱 100% (6/6)！</text>
+            <text x="682" y="231" text-anchor="middle" font-size="11.5" fill="#be123c">❌ 遇矩形旋轉偏角卡住 (0–17%)</text>
+          </svg>
+          <figcaption>圖 4.2：三大經典無視覺策略各自擁有「拿手絕活」與「致命死穴」——正是這個互補困境催生了 Phase 6 強化學習！</figcaption>
+        </figure>
+
+        <div class="box math">
+          <div class="box-title">📐 一看就懂的兩招聽力辨位技巧（CoP 蹺蹺板 ＋ Swing×Twist 分解）</div>
+          <ol style="margin-bottom:0;">
+            <li><strong>壓力中心（CoP）蹺蹺板直覺</strong>：當插銷底部「右邊壓在孔緣、左邊懸空在洞口」時，孔緣往 $+w$ 頂住右邊（$+u$ 處），依右手定則會繞著 $-v$ 軸產生彎矩（$\tau_v &lt; 0$），代表「洞口在左邊（$-u$）」！兩方向合起來就是：
+              $$d_{\text{指向洞口}} \propto \left(\frac{+\tau_v}{F_n},\;\; \frac{-\tau_u}{F_n}\right)$$
+              只要把彎矩除以軸向壓緊力 $F_n$，不看攝影機就能聽出力矩把插銷滑向孔心！
+            </li>
+            <li><strong>擺動 × 自轉分解（Swing × Twist）</strong>：把插銷旋轉拆成「<strong>歪頭（Swing，左右前後傾斜）</strong>」與「<strong>轉螺絲起子（Twist，繞插銷中軸自轉）</strong>」。圓柱怎麼自轉都沒差，但<strong>矩形插銷</strong>自轉歪 $15^\circ$ 就絕對插不進去，因此專靠軸向扭力 $\tau_{\text{軸}}$ 加上輕微左右試探扭動（<strong>Torsional Dither</strong>）即可自動旋正入孔！</li>
+          </ol>
+        </div>
+
+        <div class="box lesson">
+          <div class="box-title">🔧 專案實戰踩坑心得（Phase 5.3 的「餓死鎖存」與規則策略的極限）</div>
+          <ul style="margin-bottom:0;">
+            <li><strong>線上剛度估計被「餓死」</strong>：Phase 5.3 估算接觸剛度時，原先有個保護條件不小心把極微小的位移當成「無限硬」，讓剛度估計值掉到底鎖死，導致 <code>TiltAlign</code> 卡在 ~50%；加入位移門檻 <code>&gt; 0.05 mm</code> 與向上自癒後，<code>TiltAlign</code> 立刻在<strong>圓柱 4 關雙控制器測試達成 48/48 (100%)</strong>！</li>
+            <li><strong>為什麼還需要 Phase 6？</strong>規則策略必須針對不同零件寫多套 5–7 狀態的複雜流程表、塞進 30+ 個人工手調門檻，且剛度一輩子固定不變。能不能讓 AI 自己從物理互動中學會一套統一策略，還能邊插邊動態調節手腕軟硬？這就是下一章的主角！</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 5: RESIDUAL RL, SE(3) ZERO-SHOT & PASSIVE VICES   -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch5">
+        <div class="chapter-header">
+          <span class="chapter-tag violet">CHAPTER 5 · AI 殘差控制與變剛度（對應 Phase 6.1–6.2）</span>
+          <h2>為什麼不叫 AI 從零控制馬達？（殘差 RL、SE(3) 遷移與 Passive VICES）</h2>
+          <p class="chapter-goal">讀完本章你會懂：強化學習（RL）的四個核心積木、為什麼「安全基底 + AI 微調」比從零亂甩聰明一百倍、為什麼只練垂直孔竟能直接「零樣本」插水平孔，以及 Passive VICES 如何讓 AI 自主切換手腕軟硬。</p>
+        </div>
+
+        <h3>5.1 零基礎 60 秒看懂強化學習（RL）與神經網路</h3>
+        <p>
+          什麼是<strong>神經網路（Neural Network）</strong>？別被名字嚇到——把它想成一個裝滿幾萬顆可調小旋鈕（權重）的數學函數黑盒：左邊塞進「感測器數字」，右邊吐出「動作指令」。所謂<strong>訓練（Training）</strong>，就是反覆試錯並微調旋鈕，讓拿高分的動作越來越常出現！<br>
+          在強化學習裡，AI 大腦（策略網路 $\pi$）就像學閉眼插 USB 的學徒，不斷重複四步驟：
+        </p>
+        <div class="grid-2">
+          <div class="mini-card">
+            <h4>① 狀態 $s$（感覺到什麼）</h4>
+            <p style="font-size:14px; margin-bottom:0;">插銷現在在孔口視角的相對位置、透過 Contact Latch 算出的相對深度、速度、推力扭力、剛度，加上過去 <strong>16 步（0.32 秒）</strong> 的觸覺記憶。</p>
+          </div>
+          <div class="mini-card">
+            <h4>② 動作 $a$（決定做什麼）</h4>
+            <p style="font-size:14px; margin-bottom:0;">大腦輸出 <strong>10 個介於 $[-1, +1]$ 的微調旋鈕</strong>：前 6 顆微調位置與角度，後 4 顆即時調節手腕的軟硬度！</p>
+          </div>
+          <div class="mini-card">
+            <h4>③ 獎勵 $r$（老師打幾分）</h4>
+            <p style="font-size:14px; margin-bottom:0;">越插越深加進度分、成功插到底給 <strong>+250 分大獎</strong>；撞太用力、原地拖延或撞到桌子就扣分。</p>
+          </div>
+          <div class="mini-card">
+            <h4>④ 平行試錯學習</h4>
+            <p style="font-size:14px; margin-bottom:0;">在 RTX 3060 Ti 顯示卡＋16 條 CPU 平行模擬器上跑數百萬步（每秒約 1,900 步），自動學會最佳觸覺手感！</p>
+          </div>
+        </div>
+
+        <h3>5.2 殘差強化學習（Residual RL）：站在安全基底的肩膀上微調</h3>
+        <p>
+          如果讓剛出生的隨機神經網路直接亂控 7 顆馬達扭力，前幾十萬步手臂只會像觸電一樣狂甩撞桌，連孔口都碰不到。
+          因此本專案採用經典的<strong>殘差強化學習（Residual RL）</strong>：把「原本就很安全的無視覺基底動作」當作底盤，AI 只需要學「怎麼疊加小幅聰明微調」：
+        </p>
+        <div class="box math">
+          <div class="box-title">📐 殘差控制核心（<code>src/rl/residual_action.py</code>）</div>
+          <div class="eq-card">
+            $$\text{實際目標位移} = \underbrace{\Delta x_{\text{安全基底}}}_{\text{無視覺阿基米德螺旋／輕推}} \;+\; \underbrace{\Delta x_{\text{AI 殘差}}(a)}_{\text{神經網路的聰明微調（開局 } \approx 0 \text{）}}$$
+          </div>
+          <p style="font-size:14px; margin-bottom:0;">
+            我們刻意把神經網路最後一層的初始旋鈕縮到接近零（<strong>Zero-Init</strong>，縮小倍率 $0.01$）。訓練第 1 秒時 AI 輸出幾乎是 $0$，手臂會乖乖照安全基底溫柔貼上孔面（實測觸碰力僅 <strong><code>6.7 N</code></strong>），之後再慢慢學會「在孔緣調軟、碰到邊緣歪頭對齊、進孔加速變硬」！
+          </p>
+        </div>
+
+        <h3>5.3 本專案最迷人的幾何紅利：垂直訓練 → 水平 Zero-Shot 直接遷移！</h3>
+        <p>
+          什麼叫 <strong>Zero-Shot（零樣本遷移）</strong>？就是 AI 訓練時<strong>一次都沒見過水平孔或 30° 傾斜孔</strong>，考場上直接把孔座打橫 $90^\circ$，完全不重新訓練就能直接插進去！秘訣就是把第 1 章的<strong>孔口座標系（Task Frame）</strong>貫徹到 AI 的輸入與輸出：
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 228" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="SE(3) 左不變性讓垂直訓練模型直接 Zero-Shot 遷移至水平與 30 度傾斜孔座">
+            <defs>
+              <marker id="arr-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#6d28d9"/>
+              </marker>
+            </defs>
+
+            <rect x="14" y="16" width="198" height="56" rx="8" fill="#eff6ff" stroke="#93c5fd"/>
+            <text x="113" y="40" text-anchor="middle" font-size="13" font-weight="800" fill="#1d4ed8">訓練期：只練垂直孔</text>
+            <text x="113" y="59" text-anchor="middle" font-size="11.5" fill="#475569">世界重力朝 -Z，孔朝 +Z</text>
+
+            <rect x="14" y="86" width="198" height="56" rx="8" fill="#f0fdf4" stroke="#86efac"/>
+            <text x="113" y="110" text-anchor="middle" font-size="13" font-weight="800" fill="#15803d">上線測試：水平孔 (90°)</text>
+            <text x="113" y="129" text-anchor="middle" font-size="11.5" fill="#475569">沒練過！100% Zero-Shot</text>
+
+            <rect x="14" y="156" width="198" height="56" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+            <text x="113" y="180" text-anchor="middle" font-size="13" font-weight="800" fill="#b45309">上線測試：傾斜 30° 孔</text>
+            <text x="113" y="199" text-anchor="middle" font-size="11.5" fill="#475569">沒練過！100% Zero-Shot</text>
+
+            <line x1="212" y1="44" x2="256" y2="104" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#arr-v)"/>
+            <line x1="212" y1="114" x2="256" y2="114" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#arr-v)"/>
+            <line x1="212" y1="184" x2="256" y2="124" stroke="#6d28d9" stroke-width="1.8" marker-end="url(#arr-v)"/>
+
+            <rect x="260" y="54" width="150" height="120" rx="10" fill="#f5f3ff" stroke="#a78bfa" stroke-width="1.8"/>
+            <text x="335" y="84" text-anchor="middle" font-size="13.5" font-weight="800" fill="#6d28d9">視角翻譯機</text>
+            <text x="335" y="106" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4c1d95">乘上 Rᵀ</text>
+            <text x="335" y="130" text-anchor="middle" font-size="11.5" fill="#475569">把位置、速度、力、</text>
+            <text x="335" y="148" text-anchor="middle" font-size="11.5" fill="#475569">歷史全轉成 (u,v,w)</text>
+
+            <line x1="410" y1="114" x2="450" y2="114" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#arr-v)"/>
+
+            <rect x="454" y="46" width="166" height="136" rx="10" fill="#1e293b" stroke="#0f172a" stroke-width="1.8"/>
+            <text x="537" y="76" text-anchor="middle" font-size="14" font-weight="800" fill="#ffffff">AI 策略大腦 (Actor)</text>
+            <text x="537" y="99" text-anchor="middle" font-size="11.5" fill="#93c5fd">輸入：44 維狀態</text>
+            <text x="537" y="117" text-anchor="middle" font-size="11.5" fill="#93c5fd">+ (16×12) 觸覺記憶</text>
+            <text x="537" y="142" text-anchor="middle" font-size="11.5" fill="#fde68a">三種姿態輸入差異</text>
+            <text x="537" y="160" text-anchor="middle" font-size="12" font-weight="800" fill="#4ade80">&lt; 0.0001 (完全相同!)</text>
+
+            <line x1="620" y1="114" x2="656" y2="114" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#arr-v)"/>
+
+            <rect x="660" y="54" width="146" height="120" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.8"/>
+            <text x="733" y="84" text-anchor="middle" font-size="13.5" font-weight="800" fill="#0f766e">轉回世界指令</text>
+            <text x="733" y="106" text-anchor="middle" font-size="12.5" font-weight="700" fill="#115e59">乘上 R</text>
+            <text x="733" y="130" text-anchor="middle" font-size="11.5" fill="#475569">6D 微調動作</text>
+            <text x="733" y="148" text-anchor="middle" font-size="11.5" fill="#475569">+ 4D 動態剛度 K</text>
+          </svg>
+          <figcaption>圖 5.1：論文裡常講的「<strong>$\mathrm{SE}(3)$ 左不變性</strong>」其實一點都不玄——只要先用 $R^T$ 把感測數據轉成孔口視角，對 AI 而言垂直孔與水平孔輸入完全一模一樣（單元測試實測差異 $&lt; 10^{-4}$），自然天生具備 Zero-Shot 跨姿態遷移力！</figcaption>
+        </figure>
+
+        <h3>5.4 Passive VICES（自主變剛度）與 FORGE（力上限旋鈕）</h3>
+        <p>
+          經典控制器最大的缺點是「手腕軟硬 $k$ 寫死不能變」，但真實插拔存在一個棘手的兩難：
+        </p>
+        <ul>
+          <li><strong>在孔口平面滑行找洞（Rim Glide）</strong>：若太硬，插銷邊緣拖過粗糙表面會像粉筆刮黑板一樣「卡住→彈開→再卡住」（稱作<strong>黏滑彈跳 Stick-Slip</strong>），引發超過 30 N 的瞬間撞擊；但若太軟，橫向推力又贏不了高靜摩擦 $f_{\max} = \mu F_n$ 而卡在原地！</li>
+          <li><strong>對準並進到緊配孔裡（In-Bore）</strong>：需要把軸向剛度 $k_n$ 調硬才能突破緊配孔壁摩擦壓到底，同時把矩形的自轉剛度 $k_{\text{自轉}}$ 稍微放軟避免扭傷孔壁！</li>
+        </ul>
+        <p>
+          因此我們讓 AI 透過 <strong>10 維 Passive VICES</strong> 即時輸出 4 組剛度 $[k_{uv},\; k_n,\; k_{\text{傾角}},\; k_{\text{自轉}}]$（其中 <strong>Passive</strong> 代表「被動穩定」——系統絕不會憑空注入多餘能量把手臂震到失控！）。
+        </p>
+
+        <div class="box math">
+          <div class="box-title">📐 為什麼要用「對數空間平滑濾波」來變剛度？（附實算！）</div>
+          <p>若彈簧在被壓縮時「一瞬間」變硬 3 倍，會像突然釋放能量一樣讓手臂劇烈抖動。我們改在<strong>對數（$\log$）空間做平滑過渡</strong>：</p>
+          <div class="eq-card">
+            $$\log k_{\text{新}} = 0.70 \cdot \log k_{\text{舊}} + 0.30 \cdot \log k_{\text{AI目標}} \qquad\Longleftrightarrow\qquad k_{\text{新}} = k_{\text{舊}}^{0.70} \cdot k_{\text{AI目標}}^{0.30}$$
+          </div>
+          <p style="font-size:14px; margin-bottom:0;">
+            <strong>為什麼多取一個 $\log$？</strong>① 保證 $k$ 永遠嚴格大於 0 不會算出負剛度；② 符合「倍數對稱」——把剛度從 200 翻倍成 400 與從 400 翻倍成 800 變化幅度一致；③ 限制剛度變化率以守住被動穩定！<br>
+            <strong>算給你看</strong>：原本 $k_{\text{舊}} = 300\text{ N/m}$，AI 進孔後希望瞬間變硬到 $900\text{ N/m}$，這一步會平滑升為 $300^{0.7}\cdot 900^{0.3} \approx \mathbf{417\text{ N/m}}$，約 5–8 步（0.1 秒）平順硬起來，完全不發散！<br>
+            此外我們加上 <strong>FORGE（力上限條件化）</strong>：把使用者設定的「安全力上限 $F_{\text{limit}}$（如 $8\text{ N}$ 或 $18\text{ N}$）」直接餵進 AI 觀測裡，並在獎勵中嚴懲超過上限的 500 Hz 尖峰力！
+          </p>
+        </div>
+
+        <!-- INTERACTIVE LAB 4 -->
+        <div class="lab" id="lab4">
+          <div class="lab-header">
+            <div class="lab-title">🧪 互動實驗室 4：Passive VICES 雙模式權衡模擬器（固定剛度為何顧此失彼？）</div>
+            <span class="lab-badge">鎖定滑桿切換模式!</span>
+          </div>
+          <div class="challenge-strip">
+            <strong>🎯 動手驗證小挑戰：</strong>① 先在「<strong>① 孔緣滑行模式</strong>」調出一組 ✅ 綠燈安全剛度（如點甜蜜點按鈕）；② <strong>不要動任何滑桿</strong>，把摩擦 $\mu$ 拉到 <code>0.90</code> 後直接點擊切換成「<strong>② 孔內壓入模式</strong>」——親眼看看同一組固定剛度為什麼顧此失彼，必須動態變剛度！
+          </div>
+          <div class="lab-grid">
+            <div class="lab-canvas-wrap">
+              <svg id="lab4-svg" viewBox="0 0 380 250" width="100%" height="235" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+            <div class="lab-controls">
+              <div class="mode-switch">
+                <button class="mode-btn active" id="l4-mode-rim" type="button" onclick="setLab4Mode('rim')">① 孔緣滑行模式 (Rim)</button>
+                <button class="mode-btn" id="l4-mode-bore" type="button" onclick="setLab4Mode('bore')">② 孔內壓入模式 (Bore)</button>
+              </div>
+              <div class="preset-btns">
+                <button class="preset-btn" type="button" onclick="setLab4('rim', 160, 400, 0.85)">孔緣太軟 (卡死!)</button>
+                <button class="preset-btn" type="button" onclick="setLab4('rim', 800, 950, 0.85)">孔緣太硬 (彈跳!)</button>
+                <button class="preset-btn" type="button" onclick="setLab4('rim', 330, 500, 0.85)">VICES 孔緣甜蜜點 ✅</button>
+                <button class="preset-btn" type="button" onclick="setLab4('bore', 420, 950, 0.90)">VICES 孔內變硬 ✅</button>
+              </div>
+              <div class="slider-row">
+                <label>橫向剛度 $k_{uv}$（實作範圍 150–1000） <span class="val" id="l4-kuv-val">330 N/m</span></label>
+                <input type="range" id="l4-kuv" min="150" max="1000" value="330" step="10">
+              </div>
+              <div class="slider-row">
+                <label>軸向剛度 $k_n$（實作範圍 300–1100） <span class="val" id="l4-kn-val">500 N/m</span></label>
+                <input type="range" id="l4-kn" min="300" max="1100" value="500" step="10">
+              </div>
+              <div class="slider-row">
+                <label>接觸摩擦係數 $\mu$ <span class="val" id="l4-mu-val">0.85</span></label>
+                <input type="range" id="l4-mu" min="0.20" max="1.00" value="0.85" step="0.05">
+              </div>
+              <div class="lab-readout" id="lab4-readout"></div>
+            </div>
+          </div>
+          <p class="lab-note">※ 註：本互動實驗室為教學趨勢指標（依 Phase 6.2 MuJoCo 實測剛度與摩擦現象校準之簡化模型，非完整 3D 多點剛體動力學模擬）。</p>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 6: ASYMMETRIC PPO, 1D-CNN, REWARDS & CURRICULUM   -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch6">
+        <div class="chapter-header">
+          <span class="chapter-tag violet">CHAPTER 6 · RL 訓練秘訣（對應 Phase 6.1–6.2）</span>
+          <h2>怎麼訓練一個「不會作弊、不會變笨」的 AI 大腦？（Asymmetric PPO 與防刷分獎勵）</h2>
+          <p class="chapter-goal">讀完本章你會懂：神經網路 3 大零件的白話運作（含 1D-CNN 滑動視窗）、為什麼訓練時要拆開「閉眼學生」與「偷看答案的教練」、PPO 安全帶更新法，以及怎樣用 2 行代數徹底堵死 AI 刷分漏洞。</p>
+        </div>
+
+        <h3 id="ch6-cnn">6.1 先用 2 分鐘拆開 AI 大腦裡的 3 個零件（零深學習基礎也能懂！）</h3>
+        <div class="grid-3">
+          <div class="mini-card">
+            <h4>① MLP（多層感知器）</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              把 44 個當前感測數字像三明治一樣疊 3 層線性換算＋彎曲函數（<code>256→256→128</code> 顆神經元），綜合整理出當下的「空間直覺」。
+            </p>
+          </div>
+          <div class="mini-card">
+            <h4>② 1D-CNN（時間滑動視窗）</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              光看「這一瞬間」分不出是剛撞到還是正掉進洞！1D-CNN 拿一個小掃描框滑過過去 <strong>16 步（0.32 秒）</strong> 的觸覺曲線，專門辨識「滑行、卡住、掉孔」的時間波形！
+            </p>
+          </div>
+          <div class="mini-card">
+            <h4>③ 高斯輸出頭（$\mu, \sigma$ 射飛鏢）</h4>
+            <p style="font-size:13.8px; margin-bottom:0;">
+              訓練時 AI 不只猜一個死數字，而是輸出「<strong>瞄準中心 $\mu$</strong> ＋ <strong>探索抖動半徑 $\sigma$</strong>」（像射飛鏢稍微撒開試試不同動作）；上線考試時直接關掉抖動，精準射向中心 $\mu$！
+            </p>
+          </div>
+        </div>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 820 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="因果 1D-CNN 16 步時間滑動視窗與右對齊修復圖解">
+            <text x="410" y="24" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a">1D-CNN 時間滑動視窗如何讀取過去 16 步觸覺（0.32 秒）？</text>
+
+            <!-- 16 timestep boxes: x from 30 to 790 (width 44 each, gap 3 => 16*47 = 752) -->
+            <g transform="translate(34, 42)" font-family="monospace" font-size="11" font-weight="700" text-anchor="middle">
+              <!-- t=0..12 normal -->
+              <rect x="0" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="21" y="21" fill="#1e40af">t=0</text>
+              <rect x="47" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="68" y="21" fill="#1e40af">t=1</text>
+              <rect x="94" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="115" y="21" fill="#1e40af">t=2</text>
+              <rect x="141" y="0" width="42" height="34" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/><text x="162" y="21" fill="#64748b">…</text>
+              <rect x="188" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="209" y="21" fill="#1e40af">t=10</text>
+              <rect x="235" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="256" y="21" fill="#1e40af">t=11</text>
+              <rect x="282" y="0" width="42" height="34" rx="5" fill="#eff6ff" stroke="#93c5fd"/><text x="303" y="21" fill="#1e40af">t=12</text>
+              <!-- t=13, 14, 15 highlighted newest 60ms! -->
+              <rect x="329" y="0" width="46" height="34" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.8"/><text x="352" y="21" fill="#92400e">t=13</text>
+              <rect x="380" y="0" width="46" height="34" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.8"/><text x="403" y="21" fill="#92400e">t=14</text>
+              <rect x="431" y="0" width="60" height="34" rx="5" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/><text x="461" y="21" fill="#166534">t=15 (今)</text>
+
+              <!-- Explanation callout on right -->
+              <rect x="508" y="-4" width="246" height="44" rx="8" fill="#f0fdf4" stroke="#86efac"/>
+              <text x="631" y="14" font-family="sans-serif" font-size="11.5" font-weight="800" fill="#166534">每步紀錄 12 個觸覺特徵：</text>
+              <text x="631" y="31" font-family="sans-serif" font-size="11" font-weight="500" fill="#334155">6D 尖端力旋量 + 3D 微位移 + 3D 微旋轉</text>
+            </g>
+
+            <!-- Bottom comparison: Broken vs Fixed stride=2 window -->
+            <rect x="34" y="96" width="366" height="84" rx="8" fill="#fff1f2" stroke="#fda4af" stroke-width="1.4"/>
+            <text x="217" y="118" text-anchor="middle" font-size="12.5" font-weight="800" fill="#be123c">❌ 初版錯誤：固定左補零 + 步距 stride=2</text>
+            <text x="217" y="140" text-anchor="middle" font-size="11.8" fill="#475569">一次跳 2 格的掃描窗在 t=12 就提前收工了！</text>
+            <text x="217" y="160" text-anchor="middle" font-size="11.8" font-weight="700" fill="#9f1239">最後 3 格 (t=13,14,15) 完全沒被掃到 → 60 ms 盲區！</text>
+
+            <rect x="418" y="96" width="370" height="84" rx="8" fill="#f0fdf4" stroke="#86efac" stroke-width="1.4"/>
+            <text x="603" y="118" text-anchor="middle" font-size="12.5" font-weight="800" fill="#15803d">✅ 修正後：動態右對齊因果補零</text>
+            <text x="603" y="140" text-anchor="middle" font-size="11.8" fill="#475569">左補格數 = (窗寬-1) - ((長度-1) 除以步距的餘數)</text>
+            <text x="603" y="160" text-anchor="middle" font-size="11.8" font-weight="700" fill="#166534">保證最後一窗一定咬住 t=15（零延遲捕捉撞擊與掉孔！）</text>
+          </svg>
+          <figcaption>圖 6.1：看懂這張圖，你就同時懂了 1D-CNN 怎麼讀觸覺歷史，以及第 7 章我們怎麼抓出「60 毫秒隱形盲區」大 Bug！（<code>src/rl/networks.py</code>）</figcaption>
+        </figure>
+
+        <h3>6.2 非對稱演員－評論家（Asymmetric Actor-Critic）</h3>
+        <div class="box intuition">
+          <div class="box-title">💡 生活直覺：閉眼考生（Actor）vs. 拿解答本的教練（Critic）</div>
+          <p style="margin-bottom:0;">
+            <strong>比賽上線時</strong>，學生（Actor）必須完全閉眼靠觸覺應戰；但<strong>在模擬器裡練習時</strong>，站在旁邊的教練（Critic）可以偷看解答本（真實孔位偏移、摩擦係數 $\mu$、7 軸關節角等 24 維特權資訊）來精準評分！等訓練結束、要真正部署到手臂上時，直接把教練丟掉，只留下輕巧到 <strong>0.22 毫秒</strong>就能算完一步的閉眼學生！
+          </p>
+        </div>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 840 260" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="非對稱 Actor-Critic 架構：雙獨立 1D-CNN 與零梯度洩漏">
+            <defs>
+              <marker id="arr-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+              </marker>
+            </defs>
+
+            <!-- Top Lane: Actor -->
+            <rect x="12" y="12" width="816" height="108" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.6"/>
+            <text x="26" y="34" font-size="12.5" font-weight="800" fill="#1d4ed8">學生：Actor 策略網路（訓練＋上線都會用 · 嚴格無視覺零真值 · CPU 推論僅 0.22 ms）</text>
+
+            <rect x="24" y="46" width="166" height="60" rx="7" fill="#ffffff" stroke="#60a5fa"/>
+            <text x="107" y="69" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">當前觸覺 s (44 維)</text>
+            <text x="107" y="90" text-anchor="middle" font-size="10.8" fill="#475569">孔口位姿、力、彈簧、剛度</text>
+
+            <rect x="202" y="46" width="174" height="60" rx="7" fill="#ffffff" stroke="#60a5fa"/>
+            <text x="289" y="69" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">觸覺歷史 (16×12)</text>
+            <text x="289" y="90" text-anchor="middle" font-size="10.8" fill="#475569">→ 專屬因果 1D-CNN</text>
+
+            <!-- Explicit merge arrows from BOTH s and history into Actor MLP -->
+            <path d="M 107 106 L 107 114 L 392 114 L 392 84 L 414 84" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arr-dark)"/>
+            <line x1="376" y1="68" x2="414" y2="68" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+            <rect x="418" y="46" width="192" height="60" rx="7" fill="#1d4ed8"/>
+            <text x="514" y="69" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Actor MLP (256→256→128)</text>
+            <text x="514" y="90" text-anchor="middle" font-size="10.8" fill="#dbeafe">Zero-Init 高斯輸出頭 (μ, σ)</text>
+
+            <line x1="610" y1="76" x2="642" y2="76" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+            <rect x="646" y="46" width="168" height="60" rx="7" fill="#dbeafe" stroke="#2563eb"/>
+            <text x="730" y="69" text-anchor="middle" font-size="12" font-weight="800" fill="#1e40af">輸出 10D 動作 a</text>
+            <text x="730" y="90" text-anchor="middle" font-size="10.8" fill="#1e3a8a">6D 殘差微調 + 4D 剛度</text>
+
+            <!-- Isolation Wall -->
+            <line x1="12" y1="132" x2="828" y2="132" stroke="#be123c" stroke-width="2" stroke-dasharray="6,4"/>
+            <rect x="286" y="121" width="268" height="22" rx="11" fill="#fff1f2" stroke="#fda4af"/>
+            <text x="420" y="136" text-anchor="middle" font-size="11.5" font-weight="800" fill="#be123c">🚫 嚴格隔離牆：零共用權重、零更新方向洩漏！</text>
+
+            <!-- Bottom Lane: Critic -->
+            <rect x="12" y="146" width="816" height="104" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.6"/>
+            <text x="26" y="168" font-size="12.5" font-weight="800" fill="#6d28d9">教練：Critic 價值網路（僅模擬訓練時存在 · 上線直接丟棄不佔空間）</text>
+
+            <rect x="24" y="178" width="166" height="58" rx="7" fill="#ffffff" stroke="#a78bfa"/>
+            <text x="107" y="201" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f172a">同樣 s (44) + 歷史</text>
+            <text x="107" y="220" text-anchor="middle" font-size="10.8" fill="#475569">配自己獨立的 1D-CNN</text>
+
+            <rect x="202" y="178" width="174" height="58" rx="7" fill="#fef3c7" stroke="#f59e0b"/>
+            <text x="289" y="201" text-anchor="middle" font-size="11.5" font-weight="800" fill="#92400e">+ 特權答案 (24 維)</text>
+            <text x="289" y="220" text-anchor="middle" font-size="10.5" fill="#78350f">真實偏移、摩擦 μ、7 關節角</text>
+
+            <path d="M 107 236 L 107 244 L 392 244 L 392 214 L 414 214" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arr-dark)"/>
+            <line x1="376" y1="199" x2="414" y2="199" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+            <rect x="418" y="178" width="192" height="58" rx="7" fill="#6d28d9"/>
+            <text x="514" y="201" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">Critic MLP (256→256→128)</text>
+            <text x="514" y="220" text-anchor="middle" font-size="10.8" fill="#ede9fe">精準估計當下勝率總分</text>
+
+            <line x1="610" y1="207" x2="642" y2="207" stroke="#334155" stroke-width="1.8" marker-end="url(#arr-dark)"/>
+
+            <rect x="646" y="178" width="168" height="58" rx="7" fill="#ede9fe" stroke="#7c3aed"/>
+            <text x="730" y="201" text-anchor="middle" font-size="12" font-weight="800" fill="#5b21b6">輸出狀態價值 V(s)</text>
+            <text x="730" y="220" text-anchor="middle" font-size="10.8" fill="#5b21b6">算優勢 A = 實際 - 預期</text>
+          </svg>
+          <figcaption>圖 6.2：實作於 <code>src/rl/networks.py</code> 的非對稱架構（Actor 與 Critic 實測皆為 <code>256→256→128</code>）。「梯度（Gradient）」就是決定每個旋鈕該往哪邊調的訊號；因為上下完全獨立、零共用權重，教練偷看答案的資訊絕對不會漏進學生的腦袋裡！</figcaption>
+        </figure>
+
+        <h3>6.3 PPO 怎麼「小步慢跑」更新大腦？（折扣因子 $\gamma$、安全帶裁切與截斷價值）</h3>
+        <p>
+          收集完一批模擬回合後，我們用自己實作的純 PyTorch <strong>PPO（近端策略優化，<code>src/rl/trainer.py</code>）</strong>更新旋鈕。先懂三個白話概念：
+        </p>
+        <ol>
+          <li><strong>折扣因子 $\gamma = 0.99$（未來的分數打點折）</strong>：現在拿到 1 分比 100 步後才拿到 1 分更有價值！總回報是 $r_0 + \gamma r_1 + \gamma^2 r_2 + \dots$。還記得高中的無窮等比級數嗎？如果每步永遠領 $1$ 分，折現後的滿分上限就是：
+            $$1 + 0.99 + 0.99^2 + \dots = \frac{1}{1 - 0.99} = \mathbf{100\text{ 分}}$$
+            等一下防刷分數學會立刻用到這個 $100$ 分！
+          </li>
+          <li><strong>優勢分數 $A_t$ 與安全帶比例 $r_{\text{比}}$</strong>：如果教練預期在這個位置平均能拿 $100$ 分，但學生剛才這步動作竟然幫他拿到 $130$ 分，那優勢就是 $A_t = +30$（超水準演出，值得鼓勵！）。我們算新舊大腦選這個動作的機率比 $r_{\text{比}} = \frac{\pi_{\text{新}}(a|s)}{\pi_{\text{舊}}(a|s)}$，並套上安全帶裁切區間 $[0.8, 1.2]$——一次改動絕不超過 $\pm 20\%$，避免一步走火入魔把整顆大腦訓崩！</li>
+          <li><strong>時間到截斷 ≠ 失敗撞牆（Truncated GAE）</strong>：<strong>GAE（廣義優勢估計）</strong>是用來平滑計算 $A_t$ 的方法。當一回合因為「成功插底或撞桌（<code>terminated</code>）」結束，未來價值當然是 $0$；但如果只是「訓練時間到被強制喊停（<code>truncated</code>）」，插銷其實已經插到 80% 快成功了！這時必須用教練對最後一幀的估值 $V(s_{\text{final}})$ 補接上去，才不會害 AI 誤以為「插到 80% 會突然歸零很可怕」！</li>
+        </ol>
+
+        <details class="deep-dive">
+          <summary>進階展開：PPO 完整裁切目標 $L^{\text{CLIP}}$、Truncated GAE 遞迴式與為何不用 <code>tanh</code> 壓縮動作？</summary>
+          <div class="deep-body">
+            1. <strong>PPO Clipped Objective</strong>（取較保守的最小值防止更新過頭）：
+            $$L^{\text{CLIP}} = \mathbb{E}\!\left[\min\!\Big(r_{\text{比}}\, A_t,\;\; \text{clip}(r_{\text{比}}, 1-\epsilon, 1+\epsilon)\, A_t\Big)\right],\quad \epsilon = 0.2$$
+            2. <strong>Truncated GAE 遞迴（<code>src/rl/trainer.py</code>）</strong>：單步 TD 誤差為
+            $$\delta_t = r_t + \gamma\, V_{\text{next}} - V(s_t),\qquad V_{\text{next}} = \begin{cases} 0 & \text{if terminated} \\ V(s_{\text{final}}) & \text{if truncated} \\ V(s_{t+1}) & \text{otherwise}\end{cases}$$
+            再從後往前遞推 $\hat{A}_t = \delta_t + (\gamma \lambda_{\text{gae}})\, m_t\, \hat{A}_{t+1}$（其中 $m_t = 0$ 若該步結束，否則 $1$）。<br>
+            3. <strong>為何用無界高斯（Unbounded Gaussian）而非 <code>tanh</code> 壓縮？</strong><code>tanh</code> 在邊界 $\pm 1$ 附近反算機率密度會呼叫 $\text{atanh}(\pm 1) \to \infty$ 導致 <code>NaN</code> 爆炸！因此本專案採樣原始無界動作 $a_{\text{raw}} \sim \mathcal{N}(\mu, \sigma^2)$ 存入緩衝區算精確對數機率，只在送進環境執行前才裁切進 $[-1, +1]$，數值永遠零爆炸。
+          </div>
+        </details>
+
+        <h3 id="ch6-reward">6.4 最刺激的防弊數學：怎麼用 2 行代數堵死 AI 刷分（Reward Hacking）？</h3>
+        <p>強化學習 AI 是天生的「規則漏洞偵探」，只要獎勵函數有一丁點縫隙，它馬上開始作弊。本專案在 <code>src/rl/rewards.py</code> 用嚴謹數學與單元測試封死了 3 大漏洞：</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>AI 會怎麼鑽漏洞？</th><th>為什麼會作弊？</th><th>本專案的數學防線（已鎖入自動化測試！）</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>① 「94% 深度懸停養老」</strong><br>插到 94% 故意不插底，每步領進度分領到超時！</td>
+                <td>上面剛算過：$\gamma=0.99$ 時，每步領 1 分拖到天荒地老可賺 <strong>100 分</strong>！若插底大獎只有 50 分，AI 當然拒絕插底。</td>
+                <td>插底大獎設為 <strong>$R_{\text{succ}} = 250$</strong>（遠超理論刷分上限）＋每步扣時間租金 <strong>$-0.06$</strong>。單元測試實證：「第 80 步插底」比「94% 拖滿 300 步」高出 <strong>+50 分以上</strong>！</td>
+              </tr>
+              <tr>
+                <td><strong>② 「孔口上下抖動印鈔」</strong><br>插 1 mm 領分、拔出 1 mm，原地來回抖動無限賺分！</td>
+                <td>如果進度獎直接寫 $\Phi(s_t) - \Phi(s_{t-1})$ 而漏掉折扣因子 $\gamma$，來回抖動不會虧分。</td>
+                <td>採用 Ng et al. (1999) <strong>折現勢能塑形</strong> $r_{\text{進度}} = w_\Delta(\gamma\Phi(s_t) - \Phi(s_{t-1}))$（其中進度勢能 $\Phi &gt; 0$）。<br><strong>2 行對消證明</strong>（從狀態 $A \to B \to A$ 抖一圈）：
+                  $$(\gamma\Phi_B - \Phi_A) + (\gamma\Phi_A - \Phi_B) = -(1-\gamma)(\Phi_A + \Phi_B) &lt; 0$$
+                  而且折現總和 $= w_\Delta(\gamma^2 - 1)\Phi_A &lt; 0$——<strong>越抖越虧分！</strong></td>
+              </tr>
+              <tr>
+                <td><strong>③ 「矩形歪 15° 貼孔騙分」</strong><br>只算尖端距離孔心，沒算自轉角度誤差。</td>
+                <td>矩形轉 $180^\circ$ 形狀才重複（對稱階數 $m=2$），歪 $15^\circ$ 根本進不去。</td>
+                <td>對矩形加入<strong>摺疊角度評分</strong>（把任意自轉角折疊進 $[-90^\circ, +90^\circ]$），嚴格保證 $0^\circ$ 分數 $&gt; 8^\circ &gt; 15^\circ$，歪了就拿不到高分！</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>6.5 4 階段自動升級課程與領域隨機化（對齊 <code>src/rl/domain_rand.py</code>）</h3>
+        <p>就像不會叫小學一年級第一天考微積分，我們把訓練拆成 <strong>4 階段課程（Curriculum）</strong>，達標才自動晉級：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>階段</th><th>程式碼課程名稱（通才版 / 圓柱專精版）</th><th>隨機難度內容</th><th>訓練目標</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Stage 0</strong></td><td><code>basic_align</code></td><td>大導角圓柱、小偏移（<strong>$\pm 3.0\text{ mm}$</strong>）、無傾斜、乾淨力覺</td><td>先穩定學會「插到底就能拿 +250 大獎」</td></tr>
+              <tr><td><strong>Stage 1</strong></td><td><code>rod_6dof</code></td><td>偏移擴至 $\pm 5.0\text{ mm}$、傾角 $\pm 3.5^\circ$、軸向誤差、摩擦 $\mu \in [0.50, 0.95]$</td><td>學會應對傾斜接觸力矩與大範圍搜尋</td></tr>
+              <tr><td><strong>Stage 2</strong></td><td><code>mixed_geom_no_chamf</code> / <code>rod_hard_geom</code></td><td>混入 0.2 mm 緊配、<strong>無導角鋒利孔</strong>、<strong>$\pm 15^\circ$ 矩形孔</strong>、$\mu \in [0.45, 1.00]$</td><td>泛化至無導角與非對稱矩形幾何</td></tr>
+              <tr><td><strong>Stage 3</strong></td><td><code>generalist_full_dr</code> / <code>rod_full_dr</code></td><td>0.1 mm 超緊配、摩擦 <strong>$\mu \in [0.40, 1.00]$</strong>、接觸硬度、剛度誤差 $\pm 15\%$、感測雜訊與 FORGE $F_{\text{limit}}$</td><td>抗干擾、耐高摩擦、嚴控 500 Hz 尖峰力</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="box lesson">
+          <div class="box-title">🔧 專案實戰踩坑心得（兩個超隱蔽的模擬器＆標準化地雷）</div>
+          <ul style="margin-bottom:0;">
+            <li><strong>MuJoCo 摩擦隨機化「只改一半等於白改」</strong>：MuJoCo 計算兩個物體碰撞摩擦時預設取兩者較大值 <code>max(mu_A, mu_B)</code>！如果只調低插銷 <code>peg</code> 的摩擦，而孔座 <code>socket</code> 與底座 <code>socket_plate</code> 還維持預設 <code>0.8</code>，調低摩擦就完全沒生效！本專案同步改寫全部三個物體，實測滑動摩擦比：設定 <code>0.30 → 實測 0.303</code>、設定 <code>0.85 → 實測 0.846</code>！</li>
+            <li><strong>為什麼絕不能套用 <code>RunningMeanStd</code> 線上動態標準化？</strong>很多開源 RL 庫會自動把觀測值除以「歷史標準差」，但在 Stage 0–1 全是圓柱時「是否為矩形」這個欄位永遠是 <code>0</code>（標準差 = 0），一晉級 Stage 2 突然出現矩形（變成 <code>1</code>），除以近乎 0 的標準差瞬間把神經網路炸成無法計算的 <code>NaN</code>（Not-a-Number）！因此我們改用<strong>固定物理尺度＋裁切至 $[-5, +5]$</strong>，徹底杜絕數值爆炸。</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- CHAPTER 7: REAL RESULTS, EVOLUTION & LESSONS LEARNED      -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="ch7">
+        <div class="chapter-header">
+          <span class="chapter-tag green">CHAPTER 7 · 總回顧與實作心得（Phase 1 → Phase 6）</span>
+          <h2>從 Phase 1 到 Phase 6 的真實戰果與 6 大血淚心得</h2>
+          <p class="chapter-goal">讀完本章你會看到全專案 6 個階段的演進總表、經典規則 vs. 無視覺 Zero-Shot 強化學習的誠實數據對決，以及教科書絕對不會寫的 6 個實戰除錯故事。</p>
+        </div>
+
+        <h3>7.1 一張表看懂全專案數學與能力的演進（Phase 1 → Phase 6）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>階段</th><th>核心目標</th><th>新引入的關鍵數學</th><th>代表里程碑成績</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Phase 1</strong></td>
+                <td>讓 7 軸手臂精準追蹤</td>
+                <td>四元數旋轉誤差、Jacobian $J$、DLS 逆運動學、零空間、任務空間阻抗控制</td>
+                <td>自由空間追蹤誤差 &lt; 1 mm，力矩／位置雙模式打通</td>
+              </tr>
+              <tr>
+                <td><strong>Phase 2–3</strong></td>
+                <td>垂直盲插與觸覺建立</td>
+                <td>6D 力旋量、$\tau_{\text{馬達}} = J^T F$ 雙通道感測、阿基米德螺旋、CoP 導納</td>
+                <td>無視覺垂直圓柱標準孔達 <strong>100%</strong>，500 Hz 峰值力約 10 N</td>
+              </tr>
+              <tr>
+                <td><strong>Phase 4</strong></td>
+                <td>7 關垂直難度天梯</td>
+                <td>嚴格 500 Hz 峰值力與非法碰撞統計、雜訊／無導角／0.1 mm 超緊配評測</td>
+                <td>168 局基準完成；<code>0.1 mm</code> 緊配 100%，暴露無導角與矩形弱點</td>
+              </tr>
+              <tr>
+                <td><strong>Phase 5</strong></td>
+                <td>任意 3D 空間 6-DoF</td>
+                <td>孔口座標系 <code>TaskFrame</code>、OSIM 雙對角化阻尼、Active RCC、10 參數 <code>multi_pose_lsq</code>、Swing×Twist、<code>TiltAlign</code></td>
+                <td>216 局 6-DoF 基準：<code>Admittance</code> <strong>72/72 (100%)</strong>；<code>TiltAlign</code> 圓柱 48/48＋無導角 <strong>100%</strong>；偏壓殘餘僅 <strong>0.123 N</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Phase 6</strong></td>
+                <td>無視覺殘差 RL + 變剛度</td>
+                <td>$\mathrm{SE}(3)$ 左不變觀測、Passive VICES、FORGE、雙獨立因果 1D-CNN、Truncated GAE、防刷分勢能獎勵</td>
+                <td>僅垂直訓練即達 5 姿態 <strong>Zero-Shot 70.0%</strong>（<code>tilted_30deg_rod</code> 100%、水平矩形 83%），單步 CPU <strong>0.22 ms</strong>，全 294 局 <strong>0 非法碰撞</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>7.2 Phase 5 經典規則 vs. Phase 6 Zero-Shot RL 真實對比</h3>
+        <p>
+          看下圖前先認識兩個評測名詞：<strong>p95 峰值力</strong>是指「第 95 百分位數——代表 95% 的測試回合撞擊力都不會超過這個數字」（比單看平均值更能抓出偶發猛撞）；<strong>消融實驗（Ablation）</strong>則是「故意拆掉某個零件（例如拆掉動態剛度或螺旋基底）做科學對照，證明它真的有貢獻」。<br>
+          本圖對照了 4 份皆<strong>只在垂直孔訓練至 Stage 2</strong> 的 RL 權重（全部直接 Zero-Shot 挑戰 5 組水平與 30° 傾斜場景）：<strong><code>RL-VICES10D</code></strong>（10D 變剛度＋螺旋基底）、<strong><code>RL-Generalist</code></strong>（圓柱＋矩形通才遷移版）、<strong><code>RL-Pose6D</code></strong>（固定剛度消融對照組）、<strong><code>RL-Axial</code></strong>（無螺旋純盲推消融對照組），原始數據見 <code>outputs/benchmark_phase6/report.md</code>：
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 900 282" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="5 姿態 Zero-Shot 平均成功率與 500Hz p95 峰值力對比圖">
+            <text x="235" y="24" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a">5 姿態 Zero-Shot 平均成功率（越高越好）</text>
+            <text x="682" y="24" text-anchor="middle" font-size="14" font-weight="800" fill="#0f172a">5 姿態平均 p95 500Hz 峰值力（越低越溫柔）</text>
+
+            <!-- Divider cleanly separated -->
+            <line x1="464" y1="36" x2="464" y2="254" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+            <!-- Left Chart: labels end at x=150, bars x=158..343 (185px = 100%) -->
+            <text x="150" y="64" text-anchor="end" font-size="12" font-weight="700" fill="#15803d">Admittance (P5)</text>
+            <rect x="158" y="50" width="173" height="20" rx="4" fill="#16a34a"/>
+            <text x="337" y="65" font-size="11.5" font-weight="800" fill="#15803d">93.3% (18.6s)</text>
+
+            <text x="150" y="98" text-anchor="end" font-size="12" font-weight="700" fill="#be185d">RL-VICES10D (P6)</text>
+            <rect x="158" y="84" width="130" height="20" rx="4" fill="#be185d"/>
+            <text x="294" y="99" font-size="11.5" font-weight="800" fill="#be185d">70.0% (快! 14.0s)</text>
+
+            <text x="150" y="132" text-anchor="end" font-size="12" font-weight="700" fill="#9d174d">RL-Generalist (P6)</text>
+            <rect x="158" y="118" width="130" height="20" rx="4" fill="#db2777"/>
+            <text x="294" y="133" font-size="11.5" font-weight="800" fill="#9d174d">70.0% (矩形 83%!)</text>
+
+            <text x="150" y="166" text-anchor="end" font-size="12" font-weight="700" fill="#6d28d9">TiltAlign (P5)</text>
+            <rect x="158" y="152" width="117" height="20" rx="4" fill="#7c3aed"/>
+            <text x="281" y="167" font-size="11.5" font-weight="800" fill="#6d28d9">63.3% (26.1s)</text>
+
+            <text x="150" y="200" text-anchor="end" font-size="12" font-weight="700" fill="#0e7490">RL-Pose6D (消融)</text>
+            <rect x="158" y="186" width="93" height="20" rx="4" fill="#0891b2"/>
+            <text x="257" y="201" font-size="11.5" font-weight="800" fill="#0e7490">50.0% (矩形 0%)</text>
+
+            <text x="150" y="234" text-anchor="end" font-size="12" font-weight="700" fill="#64748b">RL-Axial (盲推消融)</text>
+            <rect x="158" y="220" width="31" height="20" rx="4" fill="#94a3b8"/>
+            <text x="195" y="235" font-size="11.5" font-weight="800" fill="#475569">16.7% (無螺旋基底)</text>
+
+            <!-- Right Chart: labels end at x=566, bars x=574..764 (190px = 45N => 4.22 px/N) -->
+            <text x="566" y="64" text-anchor="end" font-size="12" font-weight="700" fill="#15803d">Admittance</text>
+            <rect x="574" y="50" width="62" height="20" rx="4" fill="#16a34a"/>
+            <text x="642" y="65" font-size="11.5" font-weight="800" fill="#15803d">14.7 N (最輕柔)</text>
+
+            <text x="566" y="98" text-anchor="end" font-size="12" font-weight="700" fill="#be185d">RL-VICES10D</text>
+            <rect x="574" y="84" width="127" height="20" rx="4" fill="#be185d"/>
+            <text x="707" y="99" font-size="11.5" font-weight="800" fill="#be185d">30.1 N (低於 Pose6D)</text>
+
+            <text x="566" y="132" text-anchor="end" font-size="12" font-weight="700" fill="#9d174d">RL-Generalist</text>
+            <rect x="574" y="118" width="146" height="20" rx="4" fill="#db2777"/>
+            <text x="726" y="133" font-size="11.5" font-weight="800" fill="#9d174d">34.7 N</text>
+
+            <text x="566" y="166" text-anchor="end" font-size="12" font-weight="700" fill="#6d28d9">TiltAlign</text>
+            <rect x="574" y="152" width="84" height="20" rx="4" fill="#7c3aed"/>
+            <text x="664" y="167" font-size="11.5" font-weight="800" fill="#6d28d9">19.8 N</text>
+
+            <text x="566" y="200" text-anchor="end" font-size="12" font-weight="700" fill="#0e7490">RL-Pose6D</text>
+            <rect x="574" y="186" width="141" height="20" rx="4" fill="#0891b2"/>
+            <text x="721" y="201" font-size="11.5" font-weight="800" fill="#0e7490">33.5 N</text>
+
+            <text x="566" y="234" text-anchor="end" font-size="12" font-weight="700" fill="#64748b">RL-Axial</text>
+            <rect x="574" y="220" width="155" height="20" rx="4" fill="#94a3b8"/>
+            <text x="735" y="235" font-size="11.5" font-weight="800" fill="#475569">36.7 N</text>
+
+            <text x="450" y="272" text-anchor="middle" font-size="11.5" fill="#64748b">※ 5 組 Zero-Shot 場景：horizontal_rod、tilted_30deg_rod、horizontal_payload_err、horizontal_rect_6dof、tilted_30deg_rect</text>
+          </svg>
+          <figcaption>圖 7.1：消融實驗數據一目了然——加了無視覺螺旋基底讓 Zero-Shot 成功率從 16.7% 暴增至 70.0%（4.2×）；加了 4D Passive VICES 剛度控制又比固定剛度 <code>RL-Pose6D</code> 多出 +20% 成功率且峰值力更低！同時也誠實呈現：停在 Stage 2 的 RL 距離規則王者 <code>Admittance</code>（93.3%, 14.7 N）仍有進步空間。</figcaption>
+        </figure>
+
+        <h3>7.3 教科書不會教你的 6 大實作血淚心得</h3>
+        <div class="grid-2">
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">1. 「0.8% 面積覆蓋牆」（1,510 萬步換來的體悟）</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              一開始我們讓 RL 搭配純下推基底（<code>compliant_axial</code>）硬練 1,510 萬步，卻在無導角孔卡死在 ~29%。拆開幾何才悟出：無導角孔口只有 $0.81\text{ mm}^2$，僅占 $100\text{ mm}^2$ 搜尋平面的 <strong>0.8%</strong>，平坦端面上毫無力梯度！只有 0.32 秒記憶的網路根本不記得 3 秒前摸過哪裡。加上無視覺螺旋基底後，Zero-Shot 成功率立刻從 <strong>16.7% 躍升至 70.0%</strong>！
+            </p>
+          </div>
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">2. 1D-CNN 的「60 毫秒隱形盲區」</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              回頭看第 6 章的<strong>圖 6.1</strong>！Phase 6.2 初版寫了固定左補零的跳格（步距 2）滑動視窗，看似完全無報錯；直到獨立審查用 PyTorch 自動微分檢查「<strong>改動最後 3 步（<code>t = 13, 14, 15</code>）的觸覺數字，AI 輸出竟然紋絲不動（梯度嚴格 = 0）！</strong>」才驚覺 AI 看的是 60 毫秒前的舊觸覺！改成動態右對齊補零後徹底根除。
+            </p>
+          </div>
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">3. 傾斜端面的「假掉孔」誤鎖陷阱</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              原本設定「相對深度超過 <code>0.30 mm</code> 就視為進孔並停止螺旋」。但當孔座傾斜 $\pm 3.5^\circ$ 時，插銷在平坦端面上往低處走 7 mm，高度會自然下滑 $7\times\tan(3.5^\circ) = 0.43\text{ mm} &gt; 0.30\text{ mm}$！害 <strong>33–50%</strong> 回合還在孔外就誤鎖停止搜尋！調高至 <code>1.00 mm</code> 並加上連續 2 步確認（稱作<strong>去抖 Debounce</strong>，防止單步雜訊誤觸發）後，誤鎖歸零至 <strong><code>0/132 (0%)</code></strong>。
+            </p>
+          </div>
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">4. 「都插到底了，最後 0.02 秒卻撞出 194 N！」</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              Phase 6.3 初版評測冒出 <code>75–194 N</code> 驚人尖峰力，差點誤以為撞穿孔底！逐幀分析才發現整個過程其實溫柔到僅 <code>25 N</code>，真正元兇是切入 <code>SEATED</code> 狀態那一行誤把目標姿態彈回名義姿態 <code>_q_target</code>，等於把插在 0.5 mm 狹窄孔裡的棒子硬拗 $25^\circ$！改成保持當下坐底姿態這 <strong>1 行程式</strong>後，峰值力立刻暴跌 <strong>-64.5%</strong>（<code>75.2 N → 26.7 N</code>）！
+            </p>
+          </div>
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">5. 規則控制與 RL 不是取代關係，而是互補</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              對於已知結構化零件，Phase 5 的 <code>Admittance</code> + <code>TiltAlign</code> 依然極度穩健輕柔（93.3%, 14.7 N）；而 Phase 6 的 Residual RL + Passive VICES 則在<strong>速度（14 s vs 18.6 s）</strong>、<strong>矩形 6-DoF（83% vs TiltAlign 0%）</strong>與<strong>自動變剛度</strong>上展現獨特潛力。「幾何物理先驗＋AI 殘差調參」才是工業界最可靠的路線！
+            </p>
+          </div>
+          <div class="box lesson" style="margin:0;">
+            <div class="box-title">6. 「實作＋獨立審查分離」的驚人價值</div>
+            <p style="font-size:14px; margin-bottom:0;">
+              上面第 2、3、4 條最致命的 Bug 發生時，所有單元測試其實都是全綠通過的！全靠獨立審查者動手寫「只改 1 行程式看物理差異」的對照實驗（反事實檢驗）、做梯度檢查與逐幀畫圖才抓出來。做機器人永遠不要只看總成功率，一定要盯緊<strong>500 Hz 瞬時波形與梯度</strong>！
+            </p>
+          </div>
+        </div>
+
+        <div class="box takeaway" style="margin-top:22px;">
+          <div class="box-title">🎯 親手體驗本專案：已驗證可直接執行的 Windows PowerShell 指令</div>
+          <ul style="margin-bottom:0;">
+            <li><strong>開 3D 視窗看 RL Zero-Shot 水平插拔</strong>：<br>
+              <code>uv run python scripts/run_phase5_6dof.py --pose horizontal --policy rl_residual --rl-checkpoint checkpoints/phase6/rod_vices10d.pt --viewer</code></li>
+            <li><strong>從既有 Actor-Only 權重續訓 Stage 3</strong>（註：<code>generalist_vices10d.pt</code> 僅含 Actor，須用 <code>--init-actor</code> 而非 <code>--resume</code>）：<br>
+              <code>uv run python scripts/train_phase6_rl.py --action-mode vices10d --base-mode spiral_compliant --curriculum-profile generalist --init-actor checkpoints/phase6/generalist_vices10d.pt --start-stage 3 --total-steps 4000000 --device cuda</code></li>
+            <li><strong>探索未來路線 B（視覺＋力覺融合）</strong>：本專案目前故意嚴格閉眼（路線 A）；下一步若加上腕部相機粗定位把 $\pm 5\text{ mm}$ 誤差縮到 $\pm 1\text{ mm}$，即可大幅省下孔緣大螺旋時間，把總耗時壓進 3 秒內！</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ========================================================= -->
+      <!-- APPENDIX: EXPANDED SEARCHABLE GLOSSARY                    -->
+      <!-- ========================================================= -->
+      <section class="chapter" id="glossary">
+        <div class="chapter-header">
+          <span class="chapter-tag teal">APPENDIX · 隨查小字典</span>
+          <h2>數學代號與機器人專有名詞口袋小字典</h2>
+          <p class="chapter-goal">忘記哪個英文縮寫或數學符號是什麼意思？在下方輸入關鍵字（例如 <code>rad</code>、<code>RCC</code>、<code>VICES</code>、<code>PPO</code>、<code>導角</code>、<code>p95</code>）馬上過濾查詢！</p>
+        </div>
+
+        <input type="text" class="glossary-search" id="glossary-input" placeholder="🔍 輸入關鍵字搜尋（例如：rad、矩陣、TCP、導角、阻尼比、Jacobian、RCC、VICES、PPO、GAE、p95）...">
+
+        <div class="table-wrap">
+          <table id="glossary-table">
+            <thead>
+              <tr><th>符號 / 名詞</th><th>中文白話翻譯</th><th>一句話解釋它在本專案幹嘛用</th><th>對應章節 / 檔案</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>弧度 <code>rad</code></strong></td><td>角度的自然數學單位</td><td>一圈 $360^\circ = 2\pi \approx 6.28\text{ rad}$，$1\text{ rad} \approx 57.3^\circ$，程式內所有角度皆用弧度</td><td>第 0 章 / <code>math_utils.py</code></td></tr>
+              <tr><td><strong>矩陣轉置 $^T$ / 偽反矩陣 $^+$</strong></td><td>表格翻面 / 最省力倒推除法</td><td>$R^T$ 把旋轉倒轉回來、$J^T$ 把推力換馬達扭力；$J^+$ 用來倒解 7 軸長方形矩陣</td><td>第 0、2 章 / <code>diff_ik.py</code></td></tr>
+              <tr><td><strong>DoF（自由度）</strong></td><td>獨立能動的維度數</td><td>3D 位姿需 6-DoF（3 位置＋3 旋轉），Franka 手臂有 7 軸多出 1 個手肘冗餘</td><td>第 1 章 / <code>scene_builder.py</code></td></tr>
+              <tr><td><strong>TCP（工具中心點）</strong></td><td>手腕末端參考點</td><td>位在機械手臂法蘭盤中心的基準點，沿它延伸長度 $L$ 就是插銷尖端</td><td>第 1、3 章 / <code>task_frame.py</code></td></tr>
+              <tr><td><strong>$\mathrm{SE}(3)$</strong></td><td>三維剛體位姿</td><td>把「3D 位置 $p$」和「3D 旋轉 $R$」打包成一組的數學統稱</td><td>第 1、5 章 / <code>task_frame.py</code></td></tr>
+              <tr><td><strong>四元數 $q_{\text{旋}}=(w,x,y,z)$</strong></td><td>無死鎖的 3D 旋轉打包</td><td>用「繞單一轉軸轉 $\theta$ 度」表示旋轉，避開歐拉角萬向鎖，自動走最短路徑</td><td>第 1 章 / <code>math_utils.py</code></td></tr>
+              <tr><td><strong>Task Frame（孔口座標系）</strong></td><td>貼在孔口上的座標紙</td><td>永遠以 $+w$ 朝孔外、$(u,v)$ 貼孔面，讓垂直/水平/傾斜數學完全統一</td><td>第 1、5 章 / <code>task_frame.py</code></td></tr>
+              <tr><td><strong>Jacobian（雅可比 $J$）</strong></td><td>關節 ↔ 手掌換算表</td><td>正用算速度 $v=J\dot{q}$，翻面轉置算馬達扭力 $\tau_{\text{馬達}}=J^T F$</td><td>第 2 章 / <code>diff_ik.py</code></td></tr>
+              <tr><td><strong>奇異點（Singularity）</strong></td><td>手臂伸直卡住點</td><td>手臂接近伸直時某方向推不動、行列式為 0，靠 DLS 阻尼安全墊 $\lambda$ 煞車</td><td>第 2 章 / <code>diff_ik.py</code></td></tr>
+              <tr><td><strong>零空間（Null-Space）</strong></td><td>不動手掌只動手肘</td><td>利用第 7 軸冗餘，在不晃動插銷的前提下讓手肘維持舒適姿勢</td><td>第 2 章 / <code>diff_ik.py</code></td></tr>
+              <tr><td><strong>50 Hz / 500 Hz 雙頻迴圈</strong></td><td>慢大腦 × 快物理心跳</td><td>外圈策略每 20 ms 思考一次，內圈阻抗控制與物理模擬每 2 ms 跑 10 個子步</td><td>第 3 章 / <code>assembly_env.py</code></td></tr>
+              <tr><td><strong>阻抗控制（Impedance）</strong></td><td>軟體虛擬彈簧＋避震器</td><td>用 $F = k e - d v$ 讓金屬手臂變得像海綿一樣溫柔柔順</td><td>第 3 章 / <code>task_impedance.py</code></td></tr>
+              <tr><td><strong>阻尼比 $\zeta$</strong></td><td>避震器調校程度</td><td>$\zeta &lt; 1$ 會彈跳、$\zeta \approx 0.9\text{–}1.0$ 臨界阻尼穩穩停住、$\zeta &gt; 1$ 過黏變慢</td><td>第 3 章 / <code>task_impedance.py</code></td></tr>
+              <tr><td><strong>導角（Chamfer）</strong></td><td>孔口 45° 引導斜坡</td><td>工業零件孔緣常削出的小斜坡，幫助滑入對齊；「無導角」孔則是鋒利直角</td><td>第 3、4 章 / <code>workpieces.py</code></td></tr>
+              <tr><td><strong>牽繩限幅（Leashing）</strong></td><td>彈簧最大拉長上限</td><td>鎖死位置誤差 $|e| \le \text{leash}$，物理保證最大靜壓力 $\le k \cdot \text{leash}$</td><td>第 3 章 / <code>task_impedance.py</code></td></tr>
+              <tr><td><strong>OSIM（操作空間慣量 $\Lambda$）</strong></td><td>手掌感受到的等效重量</td><td>隨手臂伸展即時更新 6 維避震阻尼 $D_W$，讓任意姿勢都不發抖</td><td>第 3 章 / <code>task_impedance.py</code></td></tr>
+              <tr><td><strong>Active RCC</strong></td><td>主動遠端順應中心</td><td>用 $\tau_{\text{腕}} = \tau_C + r_{\text{移轉}} \times F_C$ 把支點搬到尖端，消除掰歪並在孔內自動扶正</td><td>第 3 章 / <code>task_impedance.py</code></td></tr>
+              <tr><td><strong>Wrench（力旋量）</strong></td><td>6 維推力＋扭力</td><td>把 3 軸推力 $(F_x,F_y,F_z)$ 與 3 軸扭力 $(\tau_x,\tau_y,\tau_z)$ 合稱 6D 力旋量</td><td>第 4 章 / <code>sensors.py</code></td></tr>
+              <tr><td><strong><code>multi_pose_lsq</code></strong></td><td>3 姿態重力偏壓辨識</td><td>空中擺 3 個角度解 10 參數最小平方，消除未知載荷的幽靈重力（殘餘 0.123 N）</td><td>第 4 章 / <code>docking_common.py</code></td></tr>
+              <tr><td><strong>Contact Latch（接觸鎖存）</strong></td><td>無視覺相對深度起跑線</td><td>碰面力超過 0.9 N 連 2 步即鎖定端面高度 $w_{\text{觸}}$，據此算出相對深度 $d_{\text{相對}}$</td><td>第 4、5 章 / <code>obs_builder.py</code></td></tr>
+              <tr><td><strong>導納控制（Admittance）</strong></td><td>聽外力順勢退讓</td><td>阻抗的對偶：$v_{\text{目標}} = K_f(F - F_{\text{目標}})$，量到推力就順著移動對齊</td><td>第 4 章 / <code>admittance_docking.py</code></td></tr>
+              <tr><td><strong>Swing × Twist 分解</strong></td><td>歪頭與自轉拆開管</td><td>將旋轉拆成「傾斜」與「繞插銷自轉」，專解矩形孔旋轉偏角卡死</td><td>第 4 章 / <code>admittance_docking.py</code></td></tr>
+              <tr><td><strong>Zero-Shot（零樣本遷移）</strong></td><td>沒練過也能直接上陣</td><td>靠 $\mathrm{SE}(3)$ 左不變性，只在垂直孔訓練的模型可直接成功插入水平與 30° 孔</td><td>第 5、7 章 / <code>rl_policy.py</code></td></tr>
+              <tr><td><strong>Residual RL（殘差強化學習）</strong></td><td>安全基底＋AI 微調</td><td>AI 只輸出開局 $\approx 0$ 的微調修正，疊在安全螺旋基底上既安全又好學</td><td>第 5 章 / <code>residual_action.py</code></td></tr>
+              <tr><td><strong>Passive VICES</strong></td><td>被動穩定自主變剛度</td><td>AI 透過對數平滑濾波即時調 4 維剛度：端面放軟防彈跳、入孔變硬破摩擦</td><td>第 5 章 / <code>residual_action.py</code></td></tr>
+              <tr><td><strong>FORGE</strong></td><td>力上限條件化訓練</td><td>將 $F_{\text{limit}}$ 當作輸入並嚴懲超限 500 Hz 尖峰力，讓安全力道可調</td><td>第 5–6 章 / <code>rewards.py</code></td></tr>
+              <tr><td><strong>MLP / 1D-CNN / 梯度</strong></td><td>神經網路積木與調參方向</td><td>MLP 整合當下狀態、1D-CNN 掃描過去 16 步觸覺波形、梯度指示旋鈕往哪調能拿高分</td><td>第 6 章 / <code>networks.py</code></td></tr>
+              <tr><td><strong>折扣因子 $\gamma$</strong></td><td>未來分數的折現率</td><td>$\gamma = 0.99$ 讓提早插底比拖延更划算，也構成無窮等比級數上限 $\frac{1}{1-\gamma}=100$</td><td>第 6 章 / <code>rewards.py</code></td></tr>
+              <tr><td><strong>Asymmetric PPO / GAE</strong></td><td>非對稱強化學習更新法</td><td>教練看真值幫閉眼學生算優勢 $A_t$，用安全帶裁切穩健更新，截斷回合接續 $V(s_{\text{final}})$</td><td>第 6 章 / <code>trainer.py</code></td></tr>
+              <tr><td><strong>Potential Shaping（勢能塑形）</strong></td><td>防抖動刷分的進度獎</td><td>用 $\gamma \Phi(s_t) - \Phi(s_{t-1})$ 保證繞圈抖動總分嚴格小於 0，徹底堵死刷分</td><td>第 6 章 / <code>rewards.py</code></td></tr>
+              <tr><td><strong>p95 / 消融實驗</strong></td><td>評測指標與對照實驗</td><td>p95 表示 95% 回合不超過的峰值力門檻；消融實驗是拆掉單一零件驗證其貢獻</td><td>第 7 章 / <code>run_phase6_eval.py</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- INTERACTIVE LABS & NAVIGATION SCRIPTS (100% VANILLA JS)   -->
+  <!-- ========================================================= -->
+  <script>
+  (function () {
+    // --- Reading Progress Bar & Sidebar Active Spy ---
+    const progressBar = document.getElementById("progress-bar");
+    const tocLinks = Array.from(document.querySelectorAll("#toc-nav a[href^='#']"));
+    const sections = tocLinks
+      .map(a => ({ link: a, el: document.querySelector(a.getAttribute("href")) }))
+      .filter(x => x.el);
+
+    function onScroll() {
+      const doc = document.documentElement;
+      const scrollTop = window.scrollY || doc.scrollTop;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      progressBar.style.width = Math.min(100, (scrollTop / maxScroll) * 100).toFixed(1) + "%";
+
+      let current = sections[0];
+      for (const s of sections) {
+        if (s.el.getBoundingClientRect().top <= 125) current = s;
+      }
+      tocLinks.forEach(l => l.classList.remove("active"));
+      if (current) current.link.classList.add("active");
+    }
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+
+    // Mobile TOC drawer
+    const tocBtn = document.getElementById("toc-toggle");
+    const sidebar = document.getElementById("sidebar");
+    tocBtn.addEventListener("click", () => sidebar.classList.toggle("open"));
+    tocLinks.forEach(a => a.addEventListener("click", () => sidebar.classList.remove("open")));
+
+    // Glossary Live Search
+    const gInput = document.getElementById("glossary-input");
+    const gRows = Array.from(document.querySelectorAll("#glossary-table tbody tr"));
+    gInput.addEventListener("input", () => {
+      const q = gInput.value.trim().toLowerCase();
+      gRows.forEach(tr => {
+        tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
+      });
+    });
+
+    // =========================================================
+    // LAB 1: 2-Link Planar Arm FK + Jacobian Singularity Explorer
+    // =========================================================
+    const l1t1 = document.getElementById("l1-t1");
+    const l1t2 = document.getElementById("l1-t2");
+    const l1lam = document.getElementById("l1-lam");
+    const l1Svg = document.getElementById("lab1-svg");
+    const l1Out = document.getElementById("lab1-readout");
+
+    function updateLab1() {
+      const deg1 = parseFloat(l1t1.value);
+      const deg2 = parseFloat(l1t2.value);
+      const lam = parseFloat(l1lam.value);
+      document.getElementById("l1-t1-val").textContent = deg1 + "°";
+      document.getElementById("l1-t2-val").textContent = deg2 + "°";
+      document.getElementById("l1-lam-val").textContent = lam.toFixed(2);
+
+      const t1 = deg1 * Math.PI / 180;
+      const t2 = deg2 * Math.PI / 180;
+      const L1 = 0.50, L2 = 0.45;
+      const pxScale = 155;
+      const ox = 145, oy = 215;
+
+      const x1 = L1 * Math.cos(t1), y1 = L1 * Math.sin(t1);
+      const x2 = x1 + L2 * Math.cos(t1 + t2), y2 = y1 + L2 * Math.sin(t1 + t2);
+      const sx1 = ox + x1 * pxScale, sy1 = oy - y1 * pxScale;
+      const sx2 = ox + x2 * pxScale, sy2 = oy - y2 * pxScale;
+
+      const j00 = -L1 * Math.sin(t1) - L2 * Math.sin(t1 + t2);
+      const j01 = -L2 * Math.sin(t1 + t2);
+      const j10 =  L1 * Math.cos(t1) + L2 * Math.cos(t1 + t2);
+      const j11 =  L2 * Math.cos(t1 + t2);
+      const detJ = L1 * L2 * Math.sin(t2);
+
+      const a00 = j00 * j00 + j01 * j01;
+      const a01 = j00 * j10 + j01 * j11;
+      const a11 = j10 * j10 + j11 * j11;
+      const tr = a00 + a11;
+      const diff = a00 - a11;
+      const disc = Math.sqrt(Math.max(0, diff * diff + 4 * a01 * a01));
+      const s1 = Math.sqrt(Math.max(0, 0.5 * (tr + disc)));
+      const s2 = Math.sqrt(Math.max(0, 0.5 * (tr - disc)));
+      const phiSvgDeg = -0.5 * Math.atan2(2 * a01, diff) * 180 / Math.PI;
+
+      const vReq = 0.10;
+      const rawRate = vReq / Math.max(s2, 1e-4);
+      const dlsRate = vReq * s2 / (s2 * s2 + lam * lam + 1e-9);
+      const rawRev = rawRate / (2 * Math.PI);
+      const dlsRev = dlsRate / (2 * Math.PI);
+      const nearSingular = s2 < 0.08;
+
+      const ellRx = Math.max(3, s1 * 56);
+      const ellRy = Math.max(2.5, s2 * 56);
+
+      l1Svg.innerHTML = `
+        <rect x="0" y="0" width="380" height="280" fill="#fafaf9"/>
+        <circle cx="${ox}" cy="${oy}" r="${(L1 + L2) * pxScale}" fill="none" stroke="#e2e8f0" stroke-dasharray="4,4"/>
+        <line x1="20" y1="${oy}" x2="360" y2="${oy}" stroke="#cbd5e1" stroke-width="1"/>
+        <line x1="${ox}" y1="20" x2="${ox}" y2="265" stroke="#cbd5e1" stroke-width="1"/>
+        <text x="352" y="${oy - 6}" font-size="11" fill="#94a3b8" text-anchor="end">+X</text>
+        <text x="${ox + 6}" y="30" font-size="11" fill="#94a3b8">+Y</text>
+
+        <ellipse cx="${sx2.toFixed(1)}" cy="${sy2.toFixed(1)}" rx="${ellRx.toFixed(1)}" ry="${ellRy.toFixed(1)}"
+          transform="rotate(${phiSvgDeg.toFixed(1)} ${sx2.toFixed(1)} ${sy2.toFixed(1)})"
+          fill="${nearSingular ? 'rgba(225,29,72,0.16)' : 'rgba(109,40,217,0.15)'}"
+          stroke="${nearSingular ? '#be123c' : '#6d28d9'}" stroke-width="2"/>
+
+        <line x1="${ox}" y1="${oy}" x2="${sx1.toFixed(1)}" y2="${sy1.toFixed(1)}" stroke="#1d4ed8" stroke-width="8" stroke-linecap="round"/>
+        <line x1="${sx1.toFixed(1)}" y1="${sy1.toFixed(1)}" x2="${sx2.toFixed(1)}" y2="${sy2.toFixed(1)}" stroke="#0f766e" stroke-width="7" stroke-linecap="round"/>
+        <circle cx="${ox}" cy="${oy}" r="7" fill="#0f172a"/>
+        <circle cx="${sx1.toFixed(1)}" cy="${sy1.toFixed(1)}" r="6" fill="#ffffff" stroke="#1d4ed8" stroke-width="3"/>
+        <circle cx="${sx2.toFixed(1)}" cy="${sy2.toFixed(1)}" r="5.5" fill="${nearSingular ? '#be123c' : '#6d28d9'}"/>
+
+        <text x="12" y="22" font-size="12" font-weight="700" fill="${nearSingular ? '#be123c' : '#475569'}">
+          ${nearSingular ? '⚠️ 逼近奇異點！橢圓被壓成扁線' : '紫色橢圓 = 手掌各方向移動靈活度'}
+        </text>
+      `;
+
+      const statusBadge = nearSingular
+        ? '<span class="badge-bad">逼近奇異點</span>'
+        : '<span class="badge-ok">靈活健康</span>';
+
+      l1Out.innerHTML = `
+        <div class="metric"><span>手掌位置 (x, y)</span><strong>(${x2.toFixed(2)}, ${y2.toFixed(2)}) m</strong></div>
+        <div class="metric"><span>det(J) = L₁L₂ sin(θ₂)</span><strong>${detJ.toFixed(3)} · σ₂=${s2.toFixed(3)} ${statusBadge}</strong></div>
+        <div class="metric"><span>純反矩陣所需轉速</span><strong style="color:${rawRate > 5 ? '#be123c' : '#0f172a'}">${rawRate > 99 ? '>99' : rawRate.toFixed(2)} rad/s (${rawRev > 15 ? '>15' : rawRev.toFixed(1)} 圈/秒)</strong></div>
+        <div class="metric"><span>開啟 DLS 安全墊轉速</span><strong style="color:#15803d">${dlsRate.toFixed(2)} rad/s (${dlsRev.toFixed(2)} 圈/秒)</strong></div>
+      `;
+    }
+
+    window.setLab1 = function (a, b, lam) {
+      l1t1.value = a;
+      l1t2.value = b;
+      if (typeof lam === "number") l1lam.value = lam;
+      updateLab1();
+    };
+    [l1t1, l1t2, l1lam].forEach(el => el.addEventListener("input", updateLab1));
+    updateLab1();
+
+    // =========================================================
+    // LAB 2: Rigid vs Spring-Damper Impedance Wall Impact (Genuine Bounce!)
+    // =========================================================
+    const l2k = document.getElementById("l2-k");
+    const l2z = document.getElementById("l2-z");
+    const l2l = document.getElementById("l2-l");
+    const l2Canvas = document.getElementById("lab2-canvas");
+    const l2Ctx = l2Canvas.getContext("2d");
+    const l2Out = document.getElementById("lab2-readout");
+
+    function updateLab2() {
+      const k = parseFloat(l2k.value);
+      const zeta = parseFloat(l2z.value);
+      const leashMm = parseFloat(l2l.value);
+      document.getElementById("l2-k-val").textContent = k + " N/m";
+      document.getElementById("l2-z-val").textContent = zeta.toFixed(2);
+      document.getElementById("l2-l-val").textContent = leashMm.toFixed(1) + " mm";
+
+      const leash = leashMm / 1000.0;
+      const m = 2.0;
+      const d = 2.0 * zeta * Math.sqrt(m * k);
+      const xRef = -0.015;
+      const kWall = 28000.0;
+      // Realistic low wall internal damping so underdamped controller truly bounces while zeta=0.95 settles in 1 touch!
+      const cWall = 2.0 * 0.11 * Math.sqrt(m * kWall);
+
+      let x = 0.004;
+      let v = -0.035;
+      const subSteps = 4;
+      const subDt = 0.002 / subSteps; // 2000 Hz internal integration, 500 Hz sampled
+      const steps = 450; // 0.9 s
+      const forces = [];
+      let peakF = 0;
+      let bounceCount = 0;
+      let inContact = false;
+
+      for (let i = 0; i < steps; i++) {
+        let stepMaxF = 0;
+        for (let s = 0; s < subSteps; s++) {
+          let e = xRef - x;
+          if (e > leash) e = leash;
+          if (e < -leash) e = -leash;
+          const fCtrl = k * e - d * v;
+          let fWall = 0;
+          if (x < 0) {
+            fWall = Math.max(0, -kWall * x - cWall * v);
+          }
+          if (fWall > 0.5 && !inContact) {
+            bounceCount++;
+            inContact = true;
+          } else if (x > 0.00005 && fWall === 0) {
+            inContact = false;
+          }
+          v += ((fCtrl + fWall) / m) * subDt;
+          x += v * subDt;
+          if (fWall > stepMaxF) stepMaxF = fWall;
+        }
+        forces.push(stepMaxF);
+        if (stepMaxF > peakF) peakF = stepMaxF;
+      }
+
+      // Compute tail mean steady force over last 30 samples
+      let tailSum = 0;
+      for (let i = steps - 30; i < steps; i++) tailSum += forces[i];
+      const steadyF = tailSum / 30;
+      const capTheory = k * leash;
+
+      const W = l2Canvas.width, H = l2Canvas.height;
+      const padL = 52, padR = 16, padT = 24, padB = 30;
+      const pW = W - padL - padR, pH = H - padT - padB;
+      const yMax = Math.max(25, Math.ceil(peakF * 1.15 / 10) * 10);
+
+      l2Ctx.clearRect(0, 0, W, H);
+      l2Ctx.fillStyle = "#ffffff";
+      l2Ctx.fillRect(0, 0, W, H);
+
+      l2Ctx.strokeStyle = "#e2e8f0";
+      l2Ctx.lineWidth = 1;
+      l2Ctx.fillStyle = "#64748b";
+      l2Ctx.font = "11px monospace";
+      for (let i = 0; i <= 4; i++) {
+        const val = (yMax / 4) * i;
+        const yy = padT + pH - (val / yMax) * pH;
+        l2Ctx.beginPath();
+        l2Ctx.moveTo(padL, yy);
+        l2Ctx.lineTo(W - padR, yy);
+        l2Ctx.stroke();
+        l2Ctx.fillText(val.toFixed(0) + "N", 6, yy + 4);
+      }
+      l2Ctx.fillStyle = "#475569";
+      l2Ctx.font = "bold 11px sans-serif";
+      l2Ctx.fillText("牆面反作用力 F (N)", padL, 14);
+
+      if (15 <= yMax) {
+        const y15 = padT + pH - (15 / yMax) * pH;
+        l2Ctx.save();
+        l2Ctx.strokeStyle = "#16a34a";
+        l2Ctx.setLineDash([5, 4]);
+        l2Ctx.lineWidth = 1.5;
+        l2Ctx.beginPath();
+        l2Ctx.moveTo(padL, y15);
+        l2Ctx.lineTo(W - padR, y15);
+        l2Ctx.stroke();
+        l2Ctx.fillStyle = "#15803d";
+        l2Ctx.fillText("安全參考線 15 N", W - padR - 95, y15 - 5);
+        l2Ctx.restore();
+      }
+
+      l2Ctx.strokeStyle = peakF > 25 ? "#be123c" : "#1d4ed8";
+      l2Ctx.lineWidth = 2.2;
+      l2Ctx.beginPath();
+      for (let i = 0; i < steps; i++) {
+        const xx = padL + (i / (steps - 1)) * pW;
+        const yy = padT + pH - Math.min(1, forces[i] / yMax) * pH;
+        if (i === 0) l2Ctx.moveTo(xx, yy);
+        else l2Ctx.lineTo(xx, yy);
+      }
+      l2Ctx.stroke();
+
+      l2Ctx.fillStyle = "#64748b";
+      l2Ctx.font = "11px monospace";
+      l2Ctx.fillText("時間 t (0 → 0.9 秒，500 Hz 採樣)", padL + pW / 2 - 86, H - 8);
+
+      const badge = peakF <= 15
+        ? '<span class="badge-ok">溫柔安全</span>'
+        : (peakF <= 35 ? '<span class="badge-mid">偏硬注意</span>' : '<span class="badge-bad">危險過載!</span>');
+      const dampMsg = bounceCount >= 2
+        ? `反彈 ${bounceCount} 次 → 阻尼不足產生連續彈跳！`
+        : (zeta > 1.25 ? "過阻尼 → 無彈跳但反應黏滯" : "接近臨界阻尼 → 一次平穩貼合！");
+
+      l2Out.innerHTML = `
+        <div class="metric"><span>500 Hz 撞擊峰值力</span><strong>${peakF.toFixed(1)} N ${badge}</strong></div>
+        <div class="metric"><span>末段穩態力 (上限 k·leash)</span><strong>${steadyF.toFixed(1)} N (上限 ${capTheory.toFixed(1)} N)</strong></div>
+        <div class="metric"><span>避震與反彈診斷</span><strong>${dampMsg}</strong></div>
+      `;
+    }
+
+    window.setLab2 = function (k, z, l) {
+      l2k.value = k;
+      l2z.value = z;
+      l2l.value = l;
+      updateLab2();
+    };
+    [l2k, l2z, l2l].forEach(el => el.addEventListener("input", updateLab2));
+    updateLab2();
+
+    // =========================================================
+    // LAB 3: Active RCC Dual-Stage (Stage A Chamfer & Stage B In-Bore Reversal!)
+    // Exact Whitney (1982) signs: +z = CCW, -z = CW
+    //   Stage A: contact at tip (s=100mm), Fx=+F -> tau_z = +(L - s_C) * F
+    //   Stage B: CW-tilted peg inserted 25mm, right rim at s_rim=75mm pushes Fx=-F
+    //            -> tau_z = +(s_C - s_rim) * F (flips CW jamming -> CCW self-align at 75mm!)
+    // =========================================================
+    let l3Mode = "A";
+    const l3c = document.getElementById("l3-c");
+    const l3f = document.getElementById("l3-f");
+    const l3Svg = document.getElementById("lab3-svg");
+    const l3Out = document.getElementById("lab3-readout");
+
+    function updateLab3() {
+      const cMm = parseFloat(l3c.value); // 0..105 mm from wrist
+      const F = parseFloat(l3f.value);   // 2..12 N
+      document.getElementById("l3-c-val").textContent = cMm + " mm";
+      document.getElementById("l3-f-val").textContent = F.toFixed(1) + " N";
+
+      const Lmm = 100.0;
+      const rimMm = 75.0; // Stage B: inserted 25 mm -> upper rim contact at 75 mm from wrist
+      const pegLenPx = 148;
+
+      if (l3Mode === "A") {
+        // Stage A: peg bottom-left touches left chamfer (x=152, y=193)
+        const armMm = Lmm - cMm; // positive when pivot is above tip
+        const tauZ = (armMm / 1000.0) * F; // + = CCW unwanted tilt
+        const isGood = Math.abs(armMm) <= 12;
+
+        const pegCenterX = 166;
+        const pegTopY = 45;
+        const tipY = pegTopY + pegLenPx; // 193
+        const pivotY = pegTopY + (cMm / Lmm) * pegLenPx;
+        const inducedCCW = Math.max(-16, Math.min(16, tauZ * 20)); // SVG rotate(-deg) = CCW
+
+        l3Svg.innerHTML = `
+          <rect x="0" y="0" width="380" height="275" fill="#fafaf9"/>
+          <path d="M 78 184 L 142 184 L 164 206 L 164 256 L 234 256 L 234 206 L 256 184 L 316 184 L 316 266 L 78 266 Z"
+                fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+          <text x="199" y="246" text-anchor="middle" font-size="11.5" fill="#334155" font-weight="700">孔洞中心</text>
+
+          <g transform="rotate(${(-inducedCCW).toFixed(1)} ${pegCenterX} ${pivotY.toFixed(1)})">
+            <rect x="${pegCenterX - 15}" y="${pegTopY}" width="30" height="${pegLenPx}" rx="4"
+                  fill="${isGood ? '#0f766e' : '#64748b'}" opacity="0.9"/>
+            <text x="${pegCenterX}" y="${pegTopY + 19}" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">手腕</text>
+            <text x="${pegCenterX}" y="${tipY - 9}" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">尖端</text>
+          </g>
+
+          <line x1="${pegCenterX + 26}" y1="${pivotY.toFixed(1)}" x2="${pegCenterX + 26}" y2="${tipY}"
+                stroke="${isGood ? '#15803d' : '#be123c'}" stroke-width="2" stroke-dasharray="3,2"/>
+          <text x="${pegCenterX + 34}" y="${((pivotY + tipY) / 2 + 4).toFixed(1)}" font-size="11.5" font-weight="700"
+                fill="${isGood ? '#15803d' : '#be123c'}">力臂 r = ${armMm.toFixed(0)} mm</text>
+
+          <circle cx="${pegCenterX}" cy="${pivotY.toFixed(1)}" r="7" fill="${isGood ? '#16a34a' : '#dc2626'}" stroke="#ffffff" stroke-width="2"/>
+          <text x="${pegCenterX - 22}" y="${(pivotY + 4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="800"
+                fill="${isGood ? '#15803d' : '#dc2626'}">支點 C</text>
+
+          <line x1="94" y1="${tipY}" x2="${pegCenterX - 20}" y2="${tipY}" stroke="#ea580c" stroke-width="3.2"/>
+          <polygon points="${pegCenterX - 13},${tipY} ${pegCenterX - 24},${tipY - 6} ${pegCenterX - 24},${tipY + 6}" fill="#ea580c"/>
+          <text x="88" y="${tipY + 22}" text-anchor="start" font-size="11.5" font-weight="800" fill="#c2410c">左導角推力 +${F.toFixed(1)} N</text>
+
+          <text x="14" y="22" font-size="12" font-weight="800" fill="${isGood ? '#15803d' : '#be123c'}">
+            ${isGood ? '✅ 階段 A：力臂 ≈ 0 → 零掰歪力矩，純水平滑入！' : '❌ 階段 A：力臂過長 → 導角反力把棒子逆時針掰歪！'}
+          </text>
+        `;
+
+        const signStr = tauZ >= 0 ? "+" + tauZ.toFixed(3) : tauZ.toFixed(3);
+        const badge = isGood ? '<span class="badge-ok">純平移無掰歪</span>' : '<span class="badge-bad">有害掰歪力矩</span>';
+        l3Out.innerHTML = `
+          <div class="metric"><span>尖端接觸點到支點力臂</span><strong>${armMm.toFixed(0)} mm</strong></div>
+          <div class="metric"><span>誘導扭力 τ_z = +(L - s_C)·F</span><strong>${signStr} N·m ${badge}</strong></div>
+          <div class="metric"><span>物理結果</span><strong>${isGood ? '插銷保持垂直，順導角水平對齊入孔' : '插銷被掰歪 → 接著撞上右側孔壁卡死'}</strong></div>
+        `;
+      } else {
+        // Stage B: CW-tilted peg inserted 25mm, right rim contact at s_rim = 75mm pushes leftward (-F)
+        // tau_z = +(s_C - s_rim) * F: negative (CW jamming) for s_C < 75, positive (CCW self-align!) for s_C > 75
+        const deltaMm = cMm - rimMm;
+        const tauZ = (deltaMm / 1000.0) * F;
+        const isAligning = tauZ > 0.02;
+        const isZeroZone = Math.abs(tauZ) <= 0.02;
+
+        const pegCenterX = 196;
+        const pegTopY = 74;
+        const rimY = pegTopY + (rimMm / Lmm) * pegLenPx; // 185
+        const tipY = pegTopY + pegLenPx;                 // 222
+        const pivotY = pegTopY + (cMm / Lmm) * pegLenPx;
+
+        l3Svg.innerHTML = `
+          <rect x="0" y="0" width="380" height="275" fill="#fafaf9"/>
+          <path d="M 86 185 L 160 185 L 160 256 L 232 256 L 232 185 L 308 185 L 308 266 L 86 266 Z"
+                fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+          <text x="196" y="246" text-anchor="middle" font-size="11.5" fill="#334155" font-weight="700">孔內（順時針微歪 6°）</text>
+
+          <!-- CW-tilted peg touching right rim at (228, 185) -->
+          <g transform="rotate(6 ${pegCenterX} ${rimY.toFixed(1)})">
+            <rect x="${pegCenterX - 24}" y="${pegTopY}" width="38" height="${pegLenPx}" rx="4"
+                  fill="${isAligning ? '#0f766e' : '#64748b'}" opacity="0.88"/>
+            <text x="${pegCenterX - 5}" y="${pegTopY + 18}" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">手腕</text>
+            <text x="${pegCenterX - 5}" y="${tipY - 10}" text-anchor="middle" font-size="10.5" fill="#fff" font-weight="700">尖端</text>
+          </g>
+
+          <!-- Zero-crossing dashed marker at s_rim = 75 mm -->
+          <line x1="92" y1="${rimY.toFixed(1)}" x2="296" y2="${rimY.toFixed(1)}" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4,3"/>
+          <text x="94" y="${(rimY + 14).toFixed(1)}" font-size="10.8" font-weight="700" fill="#b45309">翻轉界線 s=75mm</text>
+
+          <!-- Right rim dominant reaction force pushing LEFT (-F) -->
+          <line x1="296" y1="${rimY.toFixed(1)}" x2="226" y2="${rimY.toFixed(1)}" stroke="#ea580c" stroke-width="3.2"/>
+          <polygon points="219,${rimY.toFixed(1)} 230,${(rimY - 6).toFixed(1)} 230,${(rimY + 6).toFixed(1)}" fill="#ea580c"/>
+          <text x="298" y="${(rimY - 10).toFixed(1)}" text-anchor="end" font-size="11.2" font-weight="800" fill="#c2410c">右側孔緣主導反力 -${F.toFixed(1)} N</text>
+
+          <!-- Pivot C marker -->
+          <circle cx="${pegCenterX - 5}" cy="${pivotY.toFixed(1)}" r="7"
+                  fill="${isAligning ? '#16a34a' : (isZeroZone ? '#d97706' : '#dc2626')}" stroke="#ffffff" stroke-width="2"/>
+          <text x="${pegCenterX - 36}" y="${(pivotY + 4).toFixed(1)}" text-anchor="end" font-size="11.5" font-weight="800"
+                fill="${isAligning ? '#15803d' : (isZeroZone ? '#b45309' : '#dc2626')}">支點 C</text>
+
+          <!-- Torque direction curved arrow -->
+          ${isAligning
+            ? `<path d="M 154 114 A 36 36 0 0 1 196 86" fill="none" stroke="#15803d" stroke-width="2.8"/>
+               <polygon points="148,118 158,118 154,108" fill="#15803d"/>
+               <text x="16" y="96" font-size="11.5" font-weight="800" fill="#15803d">逆時針 (+) 扶正!</text>`
+            : (!isZeroZone
+              ? `<path d="M 196 86 A 36 36 0 0 1 236 112" fill="none" stroke="#be123c" stroke-width="2.8"/>
+                 <polygon points="241,117 238,106 230,113" fill="#be123c"/>
+                 <text x="248" y="96" font-size="11.5" font-weight="800" fill="#be123c">順時針 (-) 更歪!</text>`
+              : `<text x="248" y="96" font-size="11.5" font-weight="800" fill="#b45309">力矩正穿過 0 點！</text>`)
+          }
+
+          <text x="14" y="22" font-size="12" font-weight="800" fill="${isAligning ? '#15803d' : (isZeroZone ? '#b45309' : '#be123c')}">
+            ${isAligning ? '✅ 階段 B：力矩正負號反轉 (+CCW) → 自動把插銷扶正！' : (isZeroZone ? '⚖️ 階段 B：支點就在接觸點上，力矩 = 0' : '❌ 階段 B：力矩同向 (-CW) → 越推越歪、孔內卡死！')}
+          </text>
+        `;
+
+        const signStr = tauZ >= 0 ? "+" + tauZ.toFixed(3) : tauZ.toFixed(3);
+        const badge = isAligning
+          ? '<span class="badge-ok">反轉為自動扶正!</span>'
+          : (isZeroZone ? '<span class="badge-mid">穿過零點</span>' : '<span class="badge-bad">越推越歪卡死!</span>');
+        l3Out.innerHTML = `
+          <div class="metric"><span>支點相對孔緣位置 (s_C - 75mm)</span><strong>${deltaMm >= 0 ? '+' : ''}${deltaMm.toFixed(0)} mm</strong></div>
+          <div class="metric"><span>孔緣產生力矩 τ_z = +(s_C - 75mm)·F</span><strong>${signStr} N·m ${badge}</strong></div>
+          <div class="metric"><span>物理結果</span><strong>${isAligning ? '支點在接觸點下方 → 力矩反號自動回正' : (isZeroZone ? '即將從卡死翻轉為扶正' : '支點在接觸點上方 → 順時針愈卡愈死')}</strong></div>
+        `;
+      }
+    }
+
+    window.setLab3Mode = function (m) {
+      l3Mode = m;
+      document.getElementById("l3-mode-a").classList.toggle("active", m === "A");
+      document.getElementById("l3-mode-b").classList.toggle("active", m === "B");
+      updateLab3();
+    };
+    window.setLab3 = function (c) {
+      l3c.value = c;
+      updateLab3();
+    };
+    [l3c, l3f].forEach(el => el.addEventListener("input", updateLab3));
+    updateLab3();
+
+    // =========================================================
+    // LAB 4: Passive VICES Dual-Mode Stiffness x Friction Trade-Off
+    // =========================================================
+    let l4Mode = "rim";
+    const l4kuv = document.getElementById("l4-kuv");
+    const l4kn = document.getElementById("l4-kn");
+    const l4mu = document.getElementById("l4-mu");
+    const l4Svg = document.getElementById("lab4-svg");
+    const l4Out = document.getElementById("lab4-readout");
+
+    function updateLab4() {
+      const kuv = parseFloat(l4kuv.value);
+      const kn = parseFloat(l4kn.value);
+      const mu = parseFloat(l4mu.value);
+      document.getElementById("l4-kuv-val").textContent = kuv + " N/m";
+      document.getElementById("l4-kn-val").textContent = kn + " N/m";
+      document.getElementById("l4-mu-val").textContent = mu.toFixed(2);
+
+      // Pedagogical indicator calibrated to Phase 6.2 MuJoCo observations
+      const rimPreloadN = kn * 0.0014 + 0.35;
+      const staticFricN = mu * rimPreloadN;
+      const maxDriveN = kuv * 0.0035;
+      const chatterPeakN = 5.5 + 0.028 * Math.sqrt(kuv * kn) * (0.45 + 0.85 * mu);
+
+      const borePushN = kn * 0.0025;
+      const boreDragN = mu * (1.25 + 0.0014 * kuv);
+      // In-bore lateral wall scrape risk scales primarily with lateral stiffness kuv & mu (NOT penalizing needed axial kn!)
+      const boreWallRiskN = 4.5 + 0.026 * kuv * (0.40 + 0.80 * mu);
+
+      let verdict = "", vColor = "#15803d";
+      let bar1Label = "", bar1Val = 0, bar2Label = "", bar2Val = 0;
+      let bar3Label = "", bar3Val = 0, bar3Bad = false;
+
+      if (l4Mode === "rim") {
+        bar1Label = "橫向驅動力 (k_uv × 3.5 mm 牽繩)";
+        bar1Val = maxDriveN;
+        bar2Label = "孔緣靜摩擦阻力 (μ × Fn)";
+        bar2Val = staticFricN;
+        bar3Label = "估計 500 Hz 孔緣彈跳尖峰力風險";
+        bar3Val = chatterPeakN;
+        bar3Bad = chatterPeakN > 24;
+
+        if (maxDriveN < staticFricN * 1.15) {
+          verdict = "❌ 橫向太軟推不動！輸給靜摩擦 → 卡在端面原地不動";
+          vColor = "#be123c";
+        } else if (bar3Bad) {
+          verdict = "⚠️ 孔緣太硬！雖能動但粗糙端面劇烈彈跳（高衝擊力）";
+          vColor = "#b45309";
+        } else {
+          verdict = "✅ 孔緣甜蜜點！順利破除靜摩擦又保持溫柔低衝擊！";
+          vColor = "#15803d";
+        }
+      } else {
+        bar1Label = "軸向下壓推力 (k_n × 2.5 mm 牽繩)";
+        bar1Val = borePushN;
+        bar2Label = "緊配孔壁摩擦阻力";
+        bar2Val = boreDragN;
+        bar3Label = "孔內側壁刮擦／擠壓風險（隨橫向 k_uv 上升）";
+        bar3Val = boreWallRiskN;
+        bar3Bad = boreWallRiskN > 22;
+
+        if (borePushN < boreDragN * 1.15) {
+          verdict = "❌ 軸向太軟推不進！高摩擦緊配孔半途卡停超時";
+          vColor = "#be123c";
+        } else if (bar3Bad) {
+          verdict = "⚠️ 橫向 k_uv 過硬！容易側向擠壓孔壁產生高刮擦力";
+          vColor = "#b45309";
+        } else {
+          verdict = "✅ 入孔變硬成功！高 k_n 壓倒孔壁摩擦＋適中 k_uv 順暢入底！";
+          vColor = "#15803d";
+        }
+      }
+
+      const scaleBar = v => Math.min(220, Math.max(8, v * 58));
+
+      l4Svg.innerHTML = `
+        <rect x="0" y="0" width="380" height="250" fill="#fafaf9"/>
+        <rect x="14" y="14" width="352" height="32" rx="8" fill="${l4Mode === 'rim' ? '#eff6ff' : '#f0fdf4'}" stroke="${l4Mode === 'rim' ? '#93c5fd' : '#86efac'}"/>
+        <text x="190" y="35" text-anchor="middle" font-size="13" font-weight="800" fill="${l4Mode === 'rim' ? '#1d4ed8' : '#15803d'}">
+          當前階段：${l4Mode === 'rim' ? '① 孔緣端面滑行找洞 (Rim Glide)' : '② 已對準進入緊配孔內 (In-Bore)'}
+        </text>
+
+        <text x="20" y="76" font-size="12" font-weight="700" fill="#1e293b">${bar1Label}</text>
+        <rect x="20" y="84" width="${scaleBar(bar1Val).toFixed(1)}" height="22" rx="4" fill="#2563eb"/>
+        <text x="${(28 + scaleBar(bar1Val)).toFixed(1)}" y="100" font-size="12" font-weight="800" fill="#1d4ed8">${bar1Val.toFixed(2)} N</text>
+
+        <text x="20" y="132" font-size="12" font-weight="700" fill="#1e293b">${bar2Label}</text>
+        <rect x="20" y="140" width="${scaleBar(bar2Val).toFixed(1)}" height="22" rx="4" fill="#ea580c"/>
+        <text x="${(28 + scaleBar(bar2Val)).toFixed(1)}" y="156" font-size="12" font-weight="800" fill="#c2410c">${bar2Val.toFixed(2)} N</text>
+
+        <text x="20" y="188" font-size="12" font-weight="700" fill="#1e293b">${bar3Label}</text>
+        <rect x="20" y="196" width="${Math.min(260, bar3Val * 6.5).toFixed(1)}" height="22" rx="4"
+              fill="${bar3Bad ? '#be123c' : '#0f766e'}"/>
+        <text x="${(28 + Math.min(260, bar3Val * 6.5)).toFixed(1)}" y="212" font-size="12" font-weight="800"
+              fill="${bar3Bad ? '#be123c' : '#0f766e'}">~${bar3Val.toFixed(1)} N</text>
+      `;
+
+      l4Out.innerHTML = `
+        <div class="metric"><span>當前診斷</span><strong style="color:${vColor};">${verdict}</strong></div>
+        <div class="metric"><span>專案實測 VICES 行為</span><strong>孔緣 k_uv≈320 / k_n≈670 → 孔內 k_uv≈400 / k_n≈950</strong></div>
+      `;
+    }
+
+    window.setLab4Mode = function (mode) {
+      l4Mode = mode;
+      document.getElementById("l4-mode-rim").classList.toggle("active", mode === "rim");
+      document.getElementById("l4-mode-bore").classList.toggle("active", mode === "bore");
+      updateLab4();
+    };
+    window.setLab4 = function (mode, kuv, kn, mu) {
+      l4kuv.value = kuv;
+      l4kn.value = kn;
+      l4mu.value = mu;
+      setLab4Mode(mode);
+    };
+    [l4kuv, l4kn, l4mu].forEach(el => el.addEventListener("input", updateLab4));
+    updateLab4();
+  })();
+  </script>
+</body>
+</html>

@@ -40,6 +40,7 @@ class EpisodeTrace:
     states: list[str]  # (N,) policy FSM state labels
     nominal_hole_quat: np.ndarray | None = None  # (4,) nominal task-frame orientation (w, x, y, z)
     wrench_task: np.ndarray | None = None  # (N, 6) selected wrench rotated into nominal Task Frame
+    stiffness: np.ndarray | None = None  # (N, 4) active 4D stiffness [k_uv, k_n, k_tilt, k_yaw]
 
 
 @dataclass
@@ -73,6 +74,7 @@ class EpisodeRecord:
     offset_dpitch_deg: float = 0.0
     final_tilt_err_deg: float = 0.0
     illegal_collisions: int = 0
+    rl_dock_time_s: float | None = None  # pure RL_DOCK duration [s] excluding APPROACH/tare & hold
 
 
 @dataclass

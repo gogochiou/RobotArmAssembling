@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RobotArmAssembling — Phase 6：SE(3)-不變殘差強化學習與可變阻抗裝配實作計畫 (Rev 1.1)</title>
+  <title>RobotArmAssembling — Phase 6：SE(3)-不變殘差強化學習與可變阻抗裝配實作計畫 (Rev 1.2)</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"
@@ -253,7 +253,7 @@
 <body>
   <div class="container">
     <header>
-      <div class="doc-meta">Phase 6 Implementation Specification (Route A · Pure Force-Feedback) / Rev 1.1 (Reviewed &amp; MuJoCo-Stress-Tested) / 2026-12-27</div>
+      <div class="doc-meta">Phase 6 Implementation Specification (Route A · Pure Force-Feedback) / Rev 1.2 (Decisions Locked · Ready for Execution) / 2026-12-27</div>
       <h1>Phase 6：任務座標系 $\mathrm{SE}(3)$-不變殘差強化學習與可變阻抗裝配（Route A）</h1>
       <p class="lead">
         建立完全<strong>無視覺（No-Vision）</strong>、僅依賴本體覺與 6D 空間力旋量時序歷史的強化學習裝配策略：將<strong>殘差強化學習（Residual RL）</strong>、<strong>速率限制可變阻抗（Passive VICES）</strong>、<strong>力閾值條件化探索（FORGE）</strong>與<strong>非對稱 Actor-Critic（Asymmetric PPO）</strong>無縫接軌至 Phase 5 的 <code>TaskFrame</code> 與力矩阻抗控制器 <code>impedance_se3</code>（Exact Active RCC）之上。本版（Rev 1.1）已整合獨立 Subagent 對本機 MuJoCo 4.2.0 接觸衝擊、單步 Profiling 與獎勵漏洞實證審計後之全部 <strong>9 項 Must-Fix 修正</strong>。
@@ -262,7 +262,7 @@
         <span class="spec-pill highlight">Route A Only · Strictly No Vision</span>
         <span class="spec-pill">Controller Scope: Torque Impedance (impedance_se3)</span>
         <span class="spec-pill">Hardware: 20-Core CPU + RTX 3060 Ti (8 GB)</span>
-        <span class="spec-pill verified">Subagent Reviewed · 9 Must-Fixes Applied</span>
+        <span class="spec-pill verified">Subagent Reviewed · 6/6 Decisions Locked</span>
       </div>
     </header>
 
@@ -1267,48 +1267,57 @@
         </table>
       </div>
 
-      <h3 style="margin-top: 24px;">7.2 開工 Phase 6.1 前請你拍板的 6 個關鍵設計提問（Open Questions）</h3>
-      <div class="q-list">
-        <div class="q-item">
-          <div class="q-meta">QUESTION 01 · 演算法路線（Phase 6.2）</div>
-          <div class="q-title">主訓練管線是否鎖定「純從零 Zero-Init Curriculum Asymmetric PPO」，而把 Phase 5 BC 暖啟動降為可選消融？</div>
-          <p><strong>推薦 A</strong>：以純從零 Zero-Init Curriculum Asymmetric PPO 為主軸（最乾淨、不受 Phase 5 18 s 慢節奏束縛、實作可控），BC 暖啟動（含 Critic Warm-up）列為可選擴充而非阻塞項；<strong>方案 B</strong>：改走 Off-policy SAC / RLPD 並從第一版就預載 Phase 5 示範軌跡。</p>
-        </div>
-
-        <div class="q-item">
-          <div class="q-meta">QUESTION 02 · 專才 vs. 通才訓練節奏（Phase 6.2）</div>
-          <div class="q-title">要一次直接混訓「圓柱＋矩形＋無倒角」全能通才模型，還是分兩步里程碑驗證？</div>
-          <p><strong>推薦 A（兩步里程碑，風險最低）</strong>：先用 ~8–10 分鐘訓出<strong>圓柱 6-DoF + 無倒角專才模型</strong>，立即可驗證 Zero-Shot 垂直→水平／30° 泛化與 3–5 s 節拍；驗通後再加開 <code>--curriculum-profile generalist</code> 混訓矩形件通才模型；<strong>方案 B</strong>：直接從頭跑 4 階段全幾何通才混訓。</p>
-        </div>
-
-        <div class="q-item">
-          <div class="q-meta">QUESTION 03 · 6D 固定剛度 vs. 10D Passive VICES 分步啟用（Phase 6.2）</div>
-          <div class="q-title">是否保留 10D VICES 為最終規格，但先用 6D 固定剛度（<code>--action-mode pose6d</code>）驗通 Stage 0–1 再解鎖 10D？</div>
-          <p><strong>推薦 A</strong>：先用 6D 固定剛度確認獎勵與接觸動力學完全健康，再解鎖 10D Passive VICES（對數 LPF），不僅除錯容易，也自然同步產出 Section 6 的 Ablation #2 數據；<strong>方案 B</strong>：從第一次訓練就直接全開 10D VICES。</p>
-        </div>
-
-        <div class="q-item">
-          <div class="q-meta">QUESTION 04 · 低入侵 2× 模擬加速優化（Phase 6.1）</div>
-          <div class="q-title">是否同意在 <code>TaskImpedanceConfig</code> 新增預設 <code>inertia_update_stride=1</code>（RL 設 <code>5</code>）並合併 <code>AssemblyEnv</code> 接觸迴圈？</div>
-          <p>本機 Profiling 實測 <code>compute_ctrl</code>（53%）+ 雙趟接觸迴圈（31%）占了 84% 耗時（<code>mj_step</code> 僅 10%）。<strong>推薦 A</strong>：加入預設 <code>stride=1</code>（100% 不改變 Phase 1–5 任何測試結果）並在 RL 訓練開啟 <code>stride=5</code>，讓 16-worker 吞吐翻倍至 5,000–7,000 steps/s；<strong>方案 B</strong>：完全不碰 Phase 5 既有檔案，接受 2,000–3,200 steps/s（3M 步約 20–30 分鐘）。</p>
-        </div>
-
-        <div class="q-item">
-          <div class="q-meta">QUESTION 05 · 訓練框架選擇（Phase 6.2）</div>
-          <div class="q-title">確認採「純 PyTorch 自寫精簡 Asymmetric PPO（~400 行）」，還是改用 Stable-Baselines3（SB3）？</div>
-          <p><strong>推薦 A（純 PyTorch）</strong>：原生支援 <code>Dict</code> 觀測、獨立 1D-CNN、Privileged Critic 梯度隔離、精確 Truncated GAE Bootstrap 與 4 階段課程動態切換，程式碼完全透明且零魔改黑盒；<strong>方案 B</strong>：導入 SB3（但原生不支援 Asymmetric Critic，需大量覆寫 <code>ActorCriticPolicy</code> 與 <code>RolloutBuffer</code>）。</p>
-        </div>
-
-        <div class="q-item">
-          <div class="q-meta">QUESTION 06 · Windows PyTorch CUDA 安裝方式（Phase 6.1）</div>
-          <div class="q-title">確認於 <code>pyproject.toml</code> 用 <code>uv</code> explicit CUDA index 配置 <code>[project.optional-dependencies] rl</code>？</div>
-          <p>本機為 RTX 3060 Ti (Driver 610.88) + Python 3.12 + NumPy 2.5.5。<strong>推薦 A</strong>：配置 <code>--extra rl</code> 搭配 PyTorch CUDA wheel（<code>cu124</code> 或 <code>cu126</code>），確保 GPU 訓練生效且不影響原本純 CPU <code>uv sync</code>；<strong>方案 B</strong>：先用純 CPU PyTorch（小模型 115K params 其實 CPU 更新也僅需數秒/iter，但 GPU 仍快 3–5×）。</p>
-        </div>
+      <h3 style="margin-top: 24px;">7.2 已確認鎖定之 6 項設計決策（Decisions Locked · Rev 1.2）</h3>
+      <div class="callout callout-ok">
+        <strong>使用者確認紀錄：</strong>全部 6 項推薦方案（Option A）皆已拍板鎖定，正式依 Phase 6.1 → 6.2 → 6.3 展開實作與每階段獨立審查。
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>決策項</th>
+              <th>拍板規格</th>
+              <th>影響模組</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q1 已鎖定</span></td>
+              <td><strong>方案 A：Zero-Init Curriculum Asymmetric PPO</strong> — 純從零訓練為主軸，Phase 5 BC 暖啟動（含 Critic Warm-up）保留為可選消融非阻塞項</td>
+              <td><code>src/rl/trainer.py</code>, <code>scripts/train_phase6_rl.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q2 已鎖定</span></td>
+              <td><strong>方案 A：兩步里程碑（專才 → 通才）</strong> — 先訓出圓柱 6-DoF + 無倒角專才模型（<code>rod_only</code>）驗通 Zero-Shot 水平／30°，再混訓矩形件通才模型（<code>generalist</code>）</td>
+              <td><code>src/rl/domain_rand.py</code>, <code>scripts/train_phase6_rl.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q3 已鎖定</span></td>
+              <td><strong>方案 A：6D 固定剛度 → 10D Passive VICES 分步解鎖</strong> — 同時支援 <code>--action-mode {pose6d, vices10d}</code>，先用 6D 驗通收斂再解鎖 10D 濾波變剛度，並自然產出 Ablation #2</td>
+              <td><code>src/rl/residual_action.py</code>, <code>src/rl/networks.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q4 已鎖定</span></td>
+              <td><strong>方案 A：2× 低入侵加速優化</strong> — <code>TaskImpedanceConfig</code> 新增向後相容 <code>inertia_update_stride: int = 1</code>（RL 設 <code>5</code>），並合併 <code>AssemblyEnv.step()</code> 為單趟接觸迴圈（Phase 1–5 測試零影響）</td>
+              <td><code>src/controllers/task_impedance.py</code>, <code>src/envs/assembly_env.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q5 已鎖定</span></td>
+              <td><strong>方案 A：純 PyTorch 精簡 Asymmetric PPO</strong> — ~400 行透明核心，原生支援 Dict 觀測、獨立 1D-CNN、Privileged Critic 梯度隔離與精確 Truncated GAE Bootstrapping</td>
+              <td><code>src/rl/networks.py</code>, <code>src/rl/trainer.py</code></td>
+            </tr>
+            <tr>
+              <td><span class="card-tag tag-green" style="margin:0;">Q6 已鎖定</span></td>
+              <td><strong>方案 A：Windows <code>uv</code> Explicit PyTorch CUDA Index</strong> — <code>pyproject.toml</code> 配置 <code>[project.optional-dependencies] rl</code> 與 <code>explicit = true</code> CUDA index（<code>cu124</code>/<code>cu126</code>），不加 <code>--extra rl</code> 時維持原輕量純 CPU 環境</td>
+              <td><code>pyproject.toml</code></td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
     <footer>
-      <span>RobotArmAssembling · Phase 6 Technical Implementation Plan (Route A · Rev 1.1 · Reviewed)</span>
+      <span>RobotArmAssembling · Phase 6 Technical Implementation Plan (Route A · Rev 1.2 · Decisions Locked)</span>
       <span>Empirically Verified on MuJoCo 4.2.0 + 20-Core CPU + RTX 3060 Ti · Ready for Decision Lock</span>
     </footer>
   </div>

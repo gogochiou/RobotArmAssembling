@@ -30,6 +30,7 @@ from eval import (
     DEFAULT_POLICIES,
     BenchmarkRunner,
     ScenarioConfig,
+    make_rl_policy_spec,
     plot_6d_ft_trace,
 )
 from eval.runner import _configure_policy_for_scenario
@@ -67,7 +68,23 @@ _POSE_PRESETS = {
 def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 5 SE(3) 6-DoF blind assembly demo.")
     parser.add_argument("--pose", choices=tuple(_POSE_PRESETS.keys()), default="horizontal")
-    parser.add_argument("--policy", choices=tuple(DEFAULT_POLICIES.keys()), default="admittance")
+    parser.add_argument(
+        "--policy",
+        choices=tuple(DEFAULT_POLICIES.keys()) + ("rl_residual",),
+        default="admittance",
+    )
+    parser.add_argument(
+        "--rl-checkpoint",
+        type=Path,
+        default=Path("checkpoints/phase6/rod_vices10d.pt"),
+        help="Actor-only Phase 6 checkpoint path used when --policy rl_residual.",
+    )
+    parser.add_argument(
+        "--force-limit",
+        type=float,
+        default=14.0,
+        help="FORGE force-limit conditioning [N] used when --policy rl_residual.",
+    )
     parser.add_argument("--controller", choices=tuple(DEFAULT_CONTROLLERS.keys()), default="impedance_se3")
     parser.add_argument("--episodes", type=int, default=3)
     parser.add_argument("--seed", type=int, default=42)
@@ -92,10 +109,24 @@ def main() -> None:
         max_duration_s=args.max_duration,
     )
 
+    policy_spec = (
+        make_rl_policy_spec(
+            args.rl_checkpoint,
+            force_limit_n=args.force_limit,
+            label="RLResidual",
+            name="rl_residual",
+        )
+        if args.policy == "rl_residual"
+        else DEFAULT_POLICIES[args.policy]
+    )
+
     if args.viewer:
         ctrl = DEFAULT_CONTROLLERS[args.controller].factory()
-        policy = DEFAULT_POLICIES[args.policy].factory(wp, "ft")
+        policy = policy_spec.factory(wp, "ft")
         _configure_policy_for_scenario(policy, sc)
+        attach_hook = getattr(policy, "attach_controller", None)
+        if callable(attach_hook):
+            attach_hook(ctrl)
         env = AssemblyEnv(
             controller=ctrl,
             scene_cfg=AssemblySceneConfig(
@@ -136,7 +167,7 @@ def main() -> None:
         return
 
     runner = BenchmarkRunner(
-        policies=[DEFAULT_POLICIES[args.policy]],
+        policies=[policy_spec],
         controllers=[DEFAULT_CONTROLLERS[args.controller]],
         scenarios=[sc],
         num_episodes=args.episodes,

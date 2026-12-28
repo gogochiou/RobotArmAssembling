@@ -26,7 +26,7 @@ from matplotlib.transforms import Affine2D
 from eval.metrics import EpisodeTrace, ScenarioSummary
 from eval.runner import BenchmarkReport, ScenarioConfig
 
-__all__ = ["plot_6d_ft_trace", "plot_difficulty_ladder"]
+__all__ = ["plot_6d_ft_trace", "plot_difficulty_ladder", "plot_rl_stiffness_trace"]
 
 _KNOWN_COMBO_STYLES: dict[str, tuple[str, str]] = {
     "Spiral · Impedance": ("#dc2626", "--"),
@@ -38,6 +38,12 @@ _KNOWN_COMBO_STYLES: dict[str, tuple[str, str]] = {
     "TiltAlign · Impedance": ("#7c3aed", "--"),
     "TiltAlign · ImpedanceSE3": ("#6d28d9", "-"),
     "TiltAlign · DiffIK": ("#0891b2", "-."),
+    "RLResidual · ImpedanceSE3": ("#be185d", "-"),
+    "RLResidual · Impedance": ("#db2777", "--"),
+    "RL-VICES10D · ImpedanceSE3": ("#be185d", "-"),
+    "RL-Pose6D · ImpedanceSE3": ("#ea580c", "--"),
+    "RL-Generalist · ImpedanceSE3": ("#0f766e", "-"),
+    "RL-Axial · ImpedanceSE3": ("#475569", "-."),
 }
 
 _FALLBACK_COLORS: tuple[str, ...] = (
@@ -142,14 +148,16 @@ def plot_difficulty_ladder(
             label=lbl,
             zorder=3,
         )
+        dense_bars = n_cb >= 5 and n_sc >= 6
         for bar, v in zip(bars, vals, strict=True):
             ax_sr.text(
                 bar.get_x() + bar.get_width() / 2.0,
-                v + 2.2,
+                v + (2.0 if not dense_bars else 2.6),
                 f"{v:.0f}%",
                 ha="center",
                 va="bottom",
-                fontsize=7.6 if n_sc >= 6 else 8.4,
+                rotation=90 if dense_bars else 0,
+                fontsize=6.4 if dense_bars else (7.6 if n_sc >= 6 else 8.4),
                 fontweight="bold",
                 color="#0f172a" if v > 0 else "#991b1b",
             )
@@ -167,7 +175,7 @@ def plot_difficulty_ladder(
         style="italic",
     )
     ax_sr.set_ylabel("Success Rate [%]")
-    ax_sr.set_ylim(0.0, 118.0)
+    ax_sr.set_ylim(0.0, 122.0 if (n_cb >= 5 and n_sc >= 6) else 118.0)
     ax_sr.set_yticks([0, 25, 50, 75, 100])
     ax_sr.set_title("Success Rate Across Difficulty Ladder", fontsize=11.0, fontweight="bold", pad=6)
     ax_sr.grid(True, axis="y", alpha=0.3, zorder=0)
@@ -217,17 +225,19 @@ def plot_difficulty_ladder(
                     capsize=2.2,
                     zorder=4,
                 )
+        dense_bars = n_cb >= 5 and n_sc >= 6
         for bar, m, sd, ok in zip(bars, means, stds, valid_mask, strict=True):
             cx = bar.get_x() + bar.get_width() / 2.0
             if ok:
                 y_top = m + (sd if sd > 1e-4 else 0.0)
                 ax_tm.text(
                     cx,
-                    y_top + max_time_top * 0.025,
+                    y_top + max_time_top * (0.025 if not dense_bars else 0.03),
                     f"{m:.1f}s",
                     ha="center",
                     va="bottom",
-                    fontsize=7.3 if n_sc >= 6 else 8.2,
+                    rotation=90 if dense_bars else 0,
+                    fontsize=6.4 if dense_bars else (7.3 if n_sc >= 6 else 8.2),
                     fontweight="bold",
                     color="#1e293b",
                 )
@@ -238,13 +248,14 @@ def plot_difficulty_ladder(
                     "N/A",
                     ha="center",
                     va="bottom",
-                    fontsize=7.0 if n_sc >= 6 else 7.8,
+                    rotation=90 if dense_bars else 0,
+                    fontsize=6.2 if dense_bars else (7.0 if n_sc >= 6 else 7.8),
                     fontweight="bold",
                     color="#b91c1c",
                 )
 
     ax_tm.set_ylabel("Docking Time [s]")
-    ax_tm.set_ylim(0.0, max_time_top * 1.24)
+    ax_tm.set_ylim(0.0, max_time_top * (1.30 if (n_cb >= 5 and n_sc >= 6) else 1.24))
     ax_tm.set_title(
         "Mean Docking Time on Successful Episodes (±1σ; N/A = 0% Success)",
         fontsize=11.0,
@@ -727,6 +738,120 @@ def plot_6d_ft_trace(
     fig.suptitle(
         f"6D F/T Trace Diagnostic — {scenario.name} ({scenario.description})",
         fontsize=12.4,
+        fontweight="bold",
+        y=0.985,
+    )
+    fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.955))
+    fig.savefig(out, dpi=150)
+    return out
+
+
+def plot_rl_stiffness_trace(
+    trace: EpisodeTrace,
+    out_path: Path,
+    *,
+    title: str | None = None,
+    hole_depth_mm: float = 25.0,
+) -> Path:
+    """Plot Passive VICES 4D stiffness ``[k_uv, k_n, k_tilt, k_yaw]`` vs. time & depth."""
+    if trace.stiffness is None:
+        raise ValueError("plot_rl_stiffness_trace requires trace.stiffness (shape (N, 4)).")
+    stiff = np.asarray(trace.stiffness, dtype=np.float64)
+    if stiff.ndim != 2 or stiff.shape[1] != 4:
+        raise ValueError(f"Expected trace.stiffness shape (N, 4), got {stiff.shape}.")
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    t = np.asarray(trace.times, dtype=np.float64)
+    d = np.asarray(trace.depths_mm, dtype=np.float64)
+    pk500 = np.asarray(trace.step_peak_500hz, dtype=np.float64)
+    n = min(t.size, stiff.shape[0], d.size, pk500.size)
+    t, stiff, d, pk500 = t[:n], stiff[:n], d[:n], pk500[:n]
+    states = list(trace.states[:n])
+
+    fig = Figure(figsize=(12.8, 8.2))
+    FigureCanvasAgg(fig)
+    axes = fig.subplots(2, 2)
+
+    def _shade_phases(ax: Axes) -> None:
+        if n == 0 or len(states) != n:
+            return
+        phase_colors = {
+            "APPROACH": "#eff6ff",
+            "RL_DOCK": "#fdf2f8",
+            "SEATED": "#f0fdf4",
+        }
+        start = 0
+        for i in range(1, n + 1):
+            if i == n or states[i] != states[start]:
+                c = phase_colors.get(states[start])
+                if c is not None:
+                    ax.axvspan(t[start], t[min(i, n - 1)], color=c, alpha=0.75, zorder=0)
+                start = i
+
+    rl_mask = np.array([s == "RL_DOCK" for s in states], dtype=bool) if len(states) == n else np.ones(n, dtype=bool)
+
+    # Top-Left: Translational stiffness vs Time
+    ax_kt = axes[0, 0]
+    _shade_phases(ax_kt)
+    if n > 0:
+        ax_kt.plot(t, stiff[:, 0], color="#be185d", linewidth=2.0, label="k_uv [N/m]")
+        ax_kt.plot(t, stiff[:, 1], color="#1d4ed8", linewidth=2.0, label="k_n [N/m]")
+    ax_kt.set_xlabel("Time [s]")
+    ax_kt.set_ylabel("Translational Stiffness [N/m]")
+    ax_kt.set_title("Passive VICES Translational Stiffness vs. Time")
+    ax_kt.grid(True, alpha=0.3)
+    ax_kt.legend(loc="best", fontsize=8.5, framealpha=0.92)
+
+    # Top-Right: Rotational stiffness vs Time
+    ax_kr = axes[0, 1]
+    _shade_phases(ax_kr)
+    if n > 0:
+        ax_kr.plot(t, stiff[:, 2], color="#0f766e", linewidth=2.0, label="k_tilt [N·m/rad]")
+        ax_kr.plot(t, stiff[:, 3], color="#ea580c", linewidth=2.0, label="k_yaw [N·m/rad]")
+    ax_kr.set_xlabel("Time [s]")
+    ax_kr.set_ylabel("Rotational Stiffness [N·m/rad]")
+    ax_kr.set_title("Passive VICES Rotational Stiffness vs. Time")
+    ax_kr.grid(True, alpha=0.3)
+    ax_kr.legend(loc="best", fontsize=8.5, framealpha=0.92)
+
+    # Bottom-Left: Stiffness vs Insertion Depth during RL_DOCK
+    ax_kd = axes[1, 0]
+    if np.any(rl_mask):
+        ax_kd.plot(d[rl_mask], stiff[rl_mask, 0], color="#be185d", linewidth=1.6, alpha=0.85, label="k_uv (RL_DOCK)")
+        ax_kd.plot(d[rl_mask], stiff[rl_mask, 1], color="#1d4ed8", linewidth=1.6, alpha=0.85, label="k_n (RL_DOCK)")
+    elif n > 0:
+        ax_kd.plot(d, stiff[:, 0], color="#be185d", linewidth=1.6, alpha=0.85, label="k_uv")
+        ax_kd.plot(d, stiff[:, 1], color="#1d4ed8", linewidth=1.6, alpha=0.85, label="k_n")
+    ax_kd.axvline(0.95 * hole_depth_mm, color="#15803d", linestyle=":", linewidth=1.3, label="95% Depth")
+    ax_kd.set_xlabel("Insertion Depth [mm]")
+    ax_kd.set_ylabel("Translational Stiffness [N/m]")
+    ax_kd.set_title("Stiffness Adaptation vs. Insertion Depth")
+    ax_kd.grid(True, alpha=0.3)
+    ax_kd.legend(loc="best", fontsize=8.5, framealpha=0.92)
+
+    # Bottom-Right: 500 Hz Peak Contact Force & Depth vs Time
+    ax_fp = axes[1, 1]
+    _shade_phases(ax_fp)
+    if n > 0:
+        l1 = ax_fp.plot(t, pk500, color="#dc2626", linewidth=1.6, alpha=0.9, label="500 Hz |F| peak [N]")
+        ax_fp.axhline(15.0, color="#991b1b", linestyle="--", linewidth=1.1, alpha=0.75, label="15 N ref")
+        ax_fp.set_ylabel("Peak Contact Force [N]", color="#991b1b")
+        ax_fp.set_xlabel("Time [s]")
+        ax_fp2 = ax_fp.twinx()
+        l2 = ax_fp2.plot(t, d, color="#15803d", linewidth=1.8, linestyle="-.", label="Depth [mm]")
+        ax_fp2.set_ylabel("Insertion Depth [mm]", color="#15803d")
+        ax_fp2.set_ylim(-1.0, hole_depth_mm + 3.0)
+        lines = l1 + l2
+        labels = [ln.get_label() for ln in lines]
+        ax_fp.legend(lines, labels, loc="upper left", fontsize=8.2, framealpha=0.92)
+    ax_fp.set_title("500 Hz Peak Force & Insertion Depth vs. Time")
+    ax_fp.grid(True, alpha=0.3)
+
+    fig.suptitle(
+        title or "Phase 6 Passive VICES Stiffness & Contact Force Trace",
+        fontsize=12.6,
         fontweight="bold",
         y=0.985,
     )

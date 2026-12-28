@@ -10,7 +10,7 @@ from eval.metrics import (
     format_markdown_table,
     format_summary_table,
 )
-from eval.plotter import plot_6d_ft_trace, plot_difficulty_ladder
+from eval.plotter import plot_6d_ft_trace, plot_difficulty_ladder, plot_rl_stiffness_trace
 from eval.runner import (
     DEFAULT_CONTROLLERS,
     DEFAULT_POLICIES,
@@ -23,6 +23,7 @@ from eval.runner import (
     generate_offsets,
     make_6dof_ladder,
     make_difficulty_ladder,
+    make_rl_policy_spec,
     resolve_scenarios,
     select_representative_episode,
 )
@@ -47,8 +48,10 @@ __all__ = [
     "generate_offsets",
     "make_6dof_ladder",
     "make_difficulty_ladder",
+    "make_rl_policy_spec",
     "plot_6d_ft_trace",
     "plot_difficulty_ladder",
+    "plot_rl_stiffness_trace",
     "resolve_scenarios",
     "select_representative_episode",
 ]

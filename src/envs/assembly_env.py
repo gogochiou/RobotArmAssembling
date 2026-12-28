@@ -160,6 +160,7 @@ class AssemblyEnv:
         self._episode_peak_contact_force = 0.0
         self._illegal_collision_count = 0
         self._min_manipulability = self._compute_manipulability()
+        self._cf_buf = np.zeros(6, dtype=np.float64)
 
     def _require_id(self, obj_type: mujoco.mjtObj, name: str) -> int:
         obj_id = mujoco.mj_name2id(self.model, obj_type, name)
@@ -314,10 +315,10 @@ class AssemblyEnv:
             ctrl = self.controller.compute_ctrl(self.model, self.data, cmd)
             self.data.ctrl[:7] = ctrl
             mujoco.mj_step(self.model, self.data)
-            sub_force = self._compute_contact_force_norm()
+            sub_force, sub_illegal = self._inspect_contacts()
             if sub_force > step_peak:
                 step_peak = sub_force
-            self._illegal_collision_count += self._count_illegal_collisions()
+            self._illegal_collision_count += sub_illegal
 
         self._step_peak_contact_force = step_peak
         if step_peak > self._episode_peak_contact_force:
@@ -336,6 +337,68 @@ class AssemblyEnv:
         """Return smallest singular value ``sigma_min(J_tcp)`` at the current state."""
         J = get_site_jacobian(self.model, self.data, self._tcp_site_id, self._dof_ids)
         return float(np.linalg.svd(J, compute_uv=False)[-1])
+
+    def _inspect_contacts(self) -> tuple[float, int]:
+        """Single-pass contact traversal returning ``(tool_force_norm, illegal_collision_count)``."""
+        ncon = int(self.data.ncon)
+        if ncon == 0:
+            return 0.0, 0
+        contacts = self.data.contact
+        geoms = contacts.geom
+        frames = contacts.frame
+        dists = contacts.dist
+        efc_addrs = contacts.efc_address
+        geom_bodyid = self.model.geom_bodyid
+        tool_ids = self._tool_body_ids
+        robot_ids = self._robot_body_ids
+        peg_id = self._peg_body_id
+        legal_socket_ids = self._legal_socket_body_ids
+
+        fx_net = 0.0
+        fy_net = 0.0
+        fz_net = 0.0
+        cf = self._cf_buf
+        illegal_count = 0
+        has_tool_force = False
+
+        for i in range(ncon):
+            body1 = int(geom_bodyid[geoms[i, 0]])
+            body2 = int(geom_bodyid[geoms[i, 1]])
+
+            in1 = body1 in tool_ids
+            in2 = body2 in tool_ids
+            if in1 != in2:
+                mujoco.mj_contactForce(self.model, self.data, i, cf)
+                c0 = float(cf[0])
+                c1 = float(cf[1])
+                c2 = float(cf[2])
+                fr = frames[i]
+                fw0 = float(fr[0]) * c0 + float(fr[3]) * c1 + float(fr[6]) * c2
+                fw1 = float(fr[1]) * c0 + float(fr[4]) * c1 + float(fr[7]) * c2
+                fw2 = float(fr[2]) * c0 + float(fr[5]) * c1 + float(fr[8]) * c2
+                if in2:
+                    fx_net += fw0
+                    fy_net += fw1
+                    fz_net += fw2
+                else:
+                    fx_net -= fw0
+                    fy_net -= fw1
+                    fz_net -= fw2
+                has_tool_force = True
+
+            if (float(dists[i]) <= 0.0 or int(efc_addrs[i]) >= 0) and (
+                body1 in robot_ids or body2 in robot_ids
+            ):
+                is_legal = (
+                    (body1 == peg_id and body2 in legal_socket_ids)
+                    or (body2 == peg_id and body1 in legal_socket_ids)
+                )
+                if not is_legal:
+                    illegal_count += 1
+
+        if not has_tool_force:
+            return 0.0, illegal_count
+        return math.sqrt(fx_net * fx_net + fy_net * fy_net + fz_net * fz_net), illegal_count
 
     def _count_illegal_collisions(self) -> int:
         """Count active contacts involving robot/adapter/peg other than peg <-> socket."""

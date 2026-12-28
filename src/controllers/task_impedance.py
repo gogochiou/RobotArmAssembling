@@ -66,6 +66,7 @@ class TaskImpedanceConfig:
     default_compliance_offset_local: tuple[float, float, float] | None = None
     joint_limit_avoidance_kp: float = 0.0  # [N*m/rad] smooth repulsive torque inside margin
     joint_limit_margin: float = 0.15  # [rad]
+    inertia_update_stride: int = 1  # substeps between OSIM/D_W recomputes (1 = every substep)
 
     def __post_init__(self) -> None:
         if self.damping_mode not in ("unit_mass", "inertia_shaped"):
@@ -90,6 +91,14 @@ class TaskImpedanceConfig:
             )
         if self.leash_pos <= 0.0 or self.leash_rot <= 0.0:
             raise ValueError("leash_pos and leash_rot must be positive.")
+        if (
+            not isinstance(self.inertia_update_stride, int)
+            or isinstance(self.inertia_update_stride, bool)
+            or self.inertia_update_stride < 1
+        ):
+            raise ValueError(
+                f"inertia_update_stride must be an integer >= 1, got {self.inertia_update_stride!r}."
+            )
 
 
 class TaskSpaceImpedanceController(BaseController):
@@ -115,6 +124,22 @@ class TaskSpaceImpedanceController(BaseController):
         self._q_ref: np.ndarray | None = None
         self._q0: np.ndarray | None = None
         self._K: np.ndarray = self._k_default.copy()
+        self._inertia_step: int = 0
+        self._cached_M: np.ndarray | None = None
+        self._cached_lam: np.ndarray | None = None
+        self._cached_D_W: np.ndarray | None = None
+        self._cached_K: np.ndarray | None = None
+        self._cached_task_quat: np.ndarray | None = None
+        self._cached_o_local: np.ndarray | None = None
+
+    def _invalidate_inertia_cache(self) -> None:
+        self._inertia_step = 0
+        self._cached_M = None
+        self._cached_lam = None
+        self._cached_D_W = None
+        self._cached_K = None
+        self._cached_task_quat = None
+        self._cached_o_local = None
 
     @staticmethod
     def _build_stiffness_vec(
@@ -148,6 +173,7 @@ class TaskSpaceImpedanceController(BaseController):
         self._q0 = None
         self._q_posture = None
         self._K = self._k_default.copy()
+        self._invalidate_inertia_cache()
         self._ensure_initialized(model, data)
 
     def on_policy_step(
@@ -323,6 +349,7 @@ class TaskSpaceImpedanceController(BaseController):
         J_ctrl = J_tcp
 
         if cmd.mode == "wrench":
+            self._invalidate_inertia_cache()
             tau = J_tcp.T @ f_ff
         else:
             R_T = quat_to_mat(cmd.task_quat) if cmd.task_quat is not None else np.eye(3, dtype=np.float64)
@@ -370,19 +397,64 @@ class TaskSpaceImpedanceController(BaseController):
 
             v_err = v_des - twist_c
             if self.cfg.damping_mode == "inertia_shaped":
-                M_full = np.zeros((model.nv, model.nv), dtype=np.float64)
-                mujoco.mj_fullM(model, data, M_full)
-                M = M_full[np.ix_(self._dof_ids, self._dof_ids)]
-                M = 0.5 * (M + M.T)
-
-                K_W = np.zeros((6, 6), dtype=np.float64)
-                if cmd.task_quat is not None:
-                    K_W[:3, :3] = (R_T * self._K[:3][None, :]) @ R_T.T
-                    K_W[3:, 3:] = (R_T * self._K[3:][None, :]) @ R_T.T
+                stride = self.cfg.inertia_update_stride
+                tq_raw = (
+                    None
+                    if cmd.task_quat is None
+                    else np.asarray(cmd.task_quat, dtype=np.float64).reshape(4)
+                )
+                cache_valid = (
+                    stride > 1
+                    and self._cached_D_W is not None
+                    and self._cached_M is not None
+                    and self._cached_lam is not None
+                    and (self._inertia_step % stride) != 0
+                    and self._cached_K is not None
+                    and np.array_equal(self._K, self._cached_K)
+                    and (
+                        (tq_raw is None and self._cached_task_quat is None)
+                        or (
+                            tq_raw is not None
+                            and self._cached_task_quat is not None
+                            and np.array_equal(tq_raw, self._cached_task_quat)
+                        )
+                    )
+                    and (
+                        (o_local is None and self._cached_o_local is None)
+                        or (
+                            o_local is not None
+                            and self._cached_o_local is not None
+                            and np.array_equal(o_local, self._cached_o_local)
+                        )
+                    )
+                )
+                if cache_valid:
+                    M = self._cached_M
+                    lam_cached = self._cached_lam
+                    D_W = self._cached_D_W
+                    self._inertia_step += 1
                 else:
-                    K_W = np.diag(self._K)
+                    M_full = np.zeros((model.nv, model.nv), dtype=np.float64)
+                    mujoco.mj_fullM(model, data, M_full)
+                    M = M_full[np.ix_(self._dof_ids, self._dof_ids)]
+                    M = 0.5 * (M + M.T)
 
-                lam_cached, D_W = self._compute_osim_and_damping(M, J_ctrl, K_W)
+                    K_W = np.zeros((6, 6), dtype=np.float64)
+                    if cmd.task_quat is not None:
+                        K_W[:3, :3] = (R_T * self._K[:3][None, :]) @ R_T.T
+                        K_W[3:, 3:] = (R_T * self._K[3:][None, :]) @ R_T.T
+                    else:
+                        K_W = np.diag(self._K)
+
+                    lam_cached, D_W = self._compute_osim_and_damping(M, J_ctrl, K_W)
+                    if stride > 1:
+                        self._cached_M = M
+                        self._cached_lam = lam_cached
+                        self._cached_D_W = D_W
+                        self._cached_K = self._K.copy()
+                        self._cached_task_quat = None if tq_raw is None else tq_raw.copy()
+                        self._cached_o_local = None if o_local is None else o_local.copy()
+                        self._inertia_step = 1
                 f_damp_W = D_W @ v_err
             else:
                 z_rot = self.cfg.zeta if self.cfg.zeta_rot is None else self.cfg.zeta_rot

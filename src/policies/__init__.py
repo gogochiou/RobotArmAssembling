@@ -7,6 +7,7 @@ from policies.docking_common import (
     TareMode,
     build_gravity_bias_regressor,
 )
+from policies.rl_policy import RLResidualPolicy, RLResidualPolicyConfig
 from policies.spiral_search import SpiralSearchConfig, SpiralSearchPolicy
 from policies.tilt_align import TiltAndAlignConfig, TiltAndAlignPolicy
 from policies.waypoint_follower import WaypointFollowerPolicy
@@ -18,6 +19,8 @@ __all__ = [
     "BasePolicy",
     "ForceDockingBase",
     "ForceDockingConfig",
+    "RLResidualPolicy",
+    "RLResidualPolicyConfig",
     "SpiralSearchConfig",
     "SpiralSearchPolicy",
     "TareMode",

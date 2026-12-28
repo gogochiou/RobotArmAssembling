@@ -70,6 +70,7 @@ __all__ = [
     "generate_offsets",
     "make_6dof_ladder",
     "make_difficulty_ladder",
+    "make_rl_policy_spec",
     "resolve_scenarios",
     "select_representative_episode",
 ]
@@ -153,6 +154,10 @@ def _make_tilt_align_policy(
 
 def _configure_policy_for_scenario(policy: BasePolicy, scenario: ScenarioConfig) -> None:
     """Apply static scenario/workpiece/sensor-mode metadata without leaking ground-truth offsets."""
+    cfg_hook = getattr(policy, "configure_for_scenario", None)
+    if callable(cfg_hook):
+        cfg_hook(scenario)
+        return
     if not isinstance(policy, ForceDockingBase):
         return
     wp = scenario.workpiece
@@ -170,6 +175,44 @@ def _configure_policy_for_scenario(policy: BasePolicy, scenario: ScenarioConfig)
         or scenario.noise_cfg.payload_com_error_range > 0.0
     ):
         policy.cfg.tare_mode = "multi_pose_lsq"
+
+
+def make_rl_policy_spec(
+    checkpoint_path: str | Path,
+    *,
+    force_limit_n: float = 14.0,
+    label: str = "RLResidual",
+    name: str | None = None,
+    device: str = "cpu",
+    **policy_cfg_kwargs: object,
+) -> PolicySpec:
+    """Build a :class:`PolicySpec` for a Phase 6 actor-only checkpoint (lazy torch import)."""
+    ckpt = Path(checkpoint_path)
+    spec_name = (
+        name
+        if name is not None
+        else label.strip().lower().replace(" ", "_").replace("-", "_")
+    )
+
+    def _factory(
+        workpiece: InsertWorkpieceConfig,
+        wrench_source: WrenchSource,
+    ) -> BasePolicy:
+        from policies.rl_policy import RLResidualPolicy, RLResidualPolicyConfig
+
+        cfg = RLResidualPolicyConfig(
+            checkpoint_path=ckpt,
+            device=device,
+            force_limit_n=float(force_limit_n),
+            wrench_source=wrench_source,
+            peg_exposed_length=float(workpiece.exposed_length),
+            hole_depth=float(workpiece.hole_depth),
+            workpiece_symmetry=int(workpiece.symmetry),
+            **policy_cfg_kwargs,  # type: ignore[arg-type]
+        )
+        return RLResidualPolicy(cfg)
+
+    return PolicySpec(name=spec_name, label=label, factory=_factory)
 
 
 DEFAULT_POLICIES: dict[str, PolicySpec] = {
@@ -711,6 +754,8 @@ class BenchmarkRunner:
         wrench_jac_list: list[np.ndarray] = []
         wrench_task_list: list[np.ndarray] = []
         step_peak_500hz_list: list[float] = []
+        stiffness_list: list[np.ndarray] = []
+        track_stiffness = hasattr(policy, "current_stiffness_4d")
         states: list[str] = []
 
         info = env.get_info()
@@ -756,6 +801,10 @@ class BenchmarkRunner:
                     np.concatenate([R_T.T @ w[:3], R_T.T @ w[3:]])
                 )
                 step_peak_500hz_list.append(float(info["step_peak_contact_force"]))
+                if track_stiffness:
+                    stiffness_list.append(
+                        np.asarray(getattr(policy, "current_stiffness_4d"), dtype=np.float64).reshape(4).copy()
+                    )
                 states.append(state_label)
 
             ready_for_dwell = (
@@ -781,6 +830,13 @@ class BenchmarkRunner:
         )
         ss_win = min(self.seated_dwell_steps, len(f_norms_50hz))
         steady_50hz = float(np.mean(f_norms_50hz[-ss_win:])) if ss_win > 0 else 0.0
+
+        raw_rl_time = getattr(policy, "rl_dock_time_s", None)
+        rl_dock_time_s: float | None = (
+            float(raw_rl_time)
+            if raw_rl_time is not None and math.isfinite(float(raw_rl_time))
+            else None
+        )
 
         record = EpisodeRecord(
             scenario=scenario.name,
@@ -810,10 +866,16 @@ class BenchmarkRunner:
             offset_dpitch_deg=float(math.degrees(dpitch)),
             final_tilt_err_deg=float(math.degrees(info.get("tilt_error_rad", 0.0))),
             illegal_collisions=int(info.get("illegal_collision_count", 0)),
+            rl_dock_time_s=rl_dock_time_s,
         )
 
         trace: EpisodeTrace | None = None
         if record_trace:
+            stiffness_arr = (
+                np.asarray(stiffness_list, dtype=np.float64).reshape(-1, 4)
+                if (track_stiffness and stiffness_list)
+                else None
+            )
             trace = EpisodeTrace(
                 times=np.asarray(times, dtype=np.float64),
                 xy_rel_mm=np.asarray(xy_rel_mm, dtype=np.float64).reshape(-1, 2),
@@ -824,6 +886,7 @@ class BenchmarkRunner:
                 states=states,
                 nominal_hole_quat=nominal_quat,
                 wrench_task=np.asarray(wrench_task_list, dtype=np.float64).reshape(-1, 6),
+                stiffness=stiffness_arr,
             )
         return record, trace
 
@@ -907,6 +970,9 @@ class BenchmarkRunner:
                     env = envs_by_ctrl[c_spec.name]
                     policy = p_spec.factory(sc.workpiece, sc.wrench_source)
                     _configure_policy_for_scenario(policy, sc)
+                    attach_hook = getattr(policy, "attach_controller", None)
+                    if callable(attach_hook):
+                        attach_hook(env.controller)
                     cell_records: list[EpisodeRecord] = []
 
                     for ep_idx, offset in enumerate(offsets):
